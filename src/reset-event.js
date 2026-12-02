@@ -49,7 +49,8 @@ function extractTime(text, publishedAt) {
       const adjusted = offsetAt(stamp);
       if (adjusted !== offset) stamp += (offset - adjusted) * 3600000;
     } else stamp -= offset * 3600000;
-    return { effectiveAt: new Date(stamp).toISOString(), effectiveAtPrecision: 'exact', effectiveAtWindow: null, timeDescription: null };
+    const approximate = /\b(?:around|about|approximately)\s*$/i.test(text.slice(0, clock.index));
+    return { effectiveAt: new Date(stamp).toISOString(), effectiveAtPrecision: approximate ? 'approximate' : 'exact', effectiveAtWindow: null, timeDescription: null };
   }
   const dateOnly = text.match(/\b(tomorrow|later today|today|this evening|soon|shortly)\b/i);
   if (dateOnly) return { ...unknownTime(), effectiveAtPrecision: /soon|shortly/i.test(dateOnly[1]) ? 'unknown' : 'date_only', timeDescription: dateOnly[1].toLowerCase() };
@@ -72,7 +73,8 @@ function extractResetEvent(post, detectedAt = new Date().toISOString()) {
   const verified = post.verifiedOriginal === true && (isX ? sources.xAccounts.some(a => a.toLowerCase() === author) : sources.officialHosts.includes(new URL(sourceUrl).hostname));
   const tier = verified ? (isX && author === 'thsottiaux' ? 2 : 1) : 3;
   const speculative = /\b(may|might|maybe|possibly|considering|could|suggest(?:ion)?|would|should)\b|\b(?:not|never|won't|will not)\s+(?:\w+\s+){0,2}reset/i.test(text);
-  const explicitReset = !speculative && /\b(?:(?:we|i)\s+(?:have\s+|are\s+|will\s+)?reset(?:ting)?|we're\s+resetting|we'll\s+reset|will\s+(?:receive\s+(?:a\s+)?(?:full\s+)?reset|be\s+reset)|(?:usage|rate)\s+limits\s+(?:have\s+been\s+|are\s+being\s+|will\s+be\s+)?reset|full\s+reset\s+(?:within|in)|(?:added|receive|available).*banked reset)\b/i.test(text);
+  const briefAnnouncement = /^(?:Codex:\s*)?global reset\s+(?:today|tomorrow|later today|at\s+\d)/i.test(text);
+  const explicitReset = !speculative && (briefAnnouncement || /\b(?:(?:we|i)\s+(?:have\s+|are\s+|will\s+)?reset(?:ting)?|we're\s+resetting|we'll\s+reset|will\s+(?:receive\s+(?:a\s+)?(?:full\s+)?reset|be\s+reset)|(?:usage|rate)\s+limits\s+(?:have\s+been\s+|are\s+being\s+|will\s+be\s+)?reset|full\s+reset\s+(?:within|in)|(?:added|receive|available).*banked reset)\b/i.test(text));
   const scope = /\b(?:all|every)\s+paid|\bpaid users\b/i.test(text) ? 'paid_users'
     : /\b(?:all|every)\b.*\busers\b|\beveryone\b/i.test(text) ? 'all_users'
       : /\b(?:pro|plus|team|business|enterprise)\b/i.test(text) ? (text.match(/\b(?:pro|plus|team|business|enterprise)\b/i)[0].toLowerCase()) : 'unknown';
@@ -99,8 +101,14 @@ function extractResetEvent(post, detectedAt = new Date().toISOString()) {
 
 function mergeEvents(events) {
   const merged = new Map();
+  const preferredById = new Map();
   for (const event of events) {
-    const key = event.canonicalId || event.eventId;
+    if (!event) continue;
+    const preferred = preferredById.get(event.eventId);
+    if (!preferred || event.source.tier < preferred.source.tier) preferredById.set(event.eventId, event);
+  }
+  for (const event of events) {
+    const key = preferredById.get(event.eventId)?.canonicalId || event.eventId;
     const previous = merged.get(key);
     const allSources = [...(previous?.sources || (previous ? [previous.source] : [])), event.source, ...(event.sources || [])].filter(Boolean);
     const best = !previous || event.source.tier < previous.source.tier || (event.source.tier === previous.source.tier && Date.parse(event.publishedAt) >= Date.parse(previous.publishedAt)) ? event : previous;

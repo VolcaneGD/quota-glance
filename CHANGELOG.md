@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.8 - 2026-12-02
+
+- Fetch Codex reset previews from OpenTheRank as secondary information. Keep the original post link, merge duplicate announcements with official evidence, and display approximate timing without scheduling reminders for an exact time.
+- Save and restore separate window sizes and positions for normal and minimum modes. Startup and reset-feed refreshes no longer expand the window.
+
 ## 1.5.7 - 2026-10-16
 
 - Show the weekly reset time beside the minimum-mode day countdown in smaller 24-hour `(HH:MM)` text, using Japan time and hiding unknown times.

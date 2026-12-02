@@ -75,7 +75,7 @@ function reconcileAlertState(event, weeklyLimit, previousState, now = new Date()
 }
 
 class ResetFeedReader extends EventEmitter {
-  constructor({ feedUrl = DEFAULT_FEED_URL, refreshIntervalMs = DEFAULT_REFRESH_INTERVAL_MS, fetchImpl = globalThis.fetch, cachePath = null, directSource = null, officialSource = null, now = () => new Date().toISOString() } = {}) {
+  constructor({ feedUrl = DEFAULT_FEED_URL, refreshIntervalMs = DEFAULT_REFRESH_INTERVAL_MS, fetchImpl = globalThis.fetch, cachePath = null, directSource = null, officialSource = null, trackerSource = null, now = () => new Date().toISOString() } = {}) {
     super();
     this.feedUrl = feedUrl;
     this.refreshIntervalMs = refreshIntervalMs;
@@ -83,6 +83,7 @@ class ResetFeedReader extends EventEmitter {
     this.cachePath = cachePath;
     this.directSource = directSource;
     this.officialSource = officialSource;
+    this.trackerSource = trackerSource;
     this.inFlight = null;
     this.cacheWrite = Promise.resolve();
     this.now = now;
@@ -120,6 +121,7 @@ class ResetFeedReader extends EventEmitter {
   async refreshSources() {
     const results = await Promise.allSettled([
       this.directSource?.fetchEvents?.() || [], this.officialSource?.fetchEvents?.() || [],
+      this.trackerSource?.fetchEvents?.() || [],
       (async () => {
         if (typeof this.fetchImpl !== 'function') return [];
         const response = await this.fetchImpl(this.feedUrl, { cache: 'no-store', signal: AbortSignal.timeout(15000) });

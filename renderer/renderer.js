@@ -163,8 +163,11 @@ let opacity = 1;
 let lastSystemMetrics = {};
 let currentResetFeed = null;
 let notificationSettings = {};
-let lastAnnouncementLayout = '';
-function fitWindowContent() { requestAnimationFrame(() => window.codexUsage.fitContent?.(document.querySelector('.app-shell').scrollHeight + 2)); }
+function fitWindowContent(event) {
+  // Grow only for an explicit settings expansion, never on startup or feed updates.
+  if (!event?.target?.open) return;
+  requestAnimationFrame(() => window.codexUsage.fitContent?.(document.querySelector('.app-shell').scrollHeight + 2));
+}
 for (const details of document.querySelectorAll('details')) details.addEventListener('toggle', fitWindowContent);
 
 const limitElements = {
@@ -335,8 +338,6 @@ async function renderXApiStatus() {
 function renderResetAlert(state) {
   currentResetFeed = state;
   const event = state?.event;
-  const layout = event ? JSON.stringify([event.eventId, event.revision, event.status, language, minimumMode]) : `empty-${minimumMode}`;
-  if (layout !== lastAnnouncementLayout) { lastAnnouncementLayout = layout; fitWindowContent(); }
   const observation = document.getElementById('local-reset-observation');
   observation.hidden = !state?.localObservation;
   observation.textContent = language === 'ja' ? 'ローカル記録で週間残り100%への回復を確認。全体リセットの完了確認ではありません。' : 'Local records show weekly quota restored to 100%. A global reset is not confirmed.';
@@ -351,15 +352,19 @@ function renderResetAlert(state) {
   const scope = (ja ? { all_users: '全ユーザー', paid_users: '有料ユーザー', unknown: '未発表' } : { all_users: 'All users', paid_users: 'Paid users', unknown: 'Unspecified' })[event.scope] || event.scope;
   const descriptions = ja ? { today: '投稿日当日・時刻未発表', 'later today': '投稿日当日中・時刻未発表', tomorrow: '投稿日翌日・時刻未発表', 'this evening': '投稿日の夕方・時刻とタイムゾーン未発表', soon: '近日・時刻未発表', shortly: 'まもなく・時刻未発表' } : {};
   let when = event.effectiveAt ? `${formatDate(event.effectiveAt)} JST` : descriptions[event.timeDescription] || event.timeDescription || (ja ? '未発表' : 'Unspecified');
+  const approximate = event.effectiveAtPrecision === 'approximate';
+  if (approximate) when = ja ? `${when}ごろ` : `Around ${when}`;
   if (event.effectiveAtWindow) when = `${formatDate(event.effectiveAtWindow.from)} ～ ${formatDate(event.effectiveAtWindow.to)} JST`;
   let details = `${ja ? '対象' : 'Scope'}：${scope}\n${ja ? '実施' : 'When'}：${when}`;
   if (event.previousEffectiveAt) details += `\n${ja ? '変更前' : 'Previously'}：${formatDate(event.previousEffectiveAt)} JST`;
   if (event.certainty !== 'confirmed') details += ja ? '\n公式の確定告知は未確認です。' : '\nA confirmed official announcement has not been verified.';
   if (event.type === 'banked_reset') details += ja ? '\n任意に使用するbanked resetです。' : '\nA banked reset, available for manual use.';
-  elements.resetDetails.textContent = minimumMode && event.effectiveAt ? `${new Intl.DateTimeFormat(ja ? 'ja-JP' : 'en-US', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(event.effectiveAt))} JST` : details;
+  let compactWhen = event.effectiveAt ? `${new Intl.DateTimeFormat(ja ? 'ja-JP' : 'en-US', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(event.effectiveAt))} JST` : '';
+  if (approximate) compactWhen = ja ? `${compactWhen}ごろ` : `Around ${compactWhen}`;
+  elements.resetDetails.textContent = minimumMode && compactWhen ? compactWhen : details;
   elements.resetDetails.title = details;
-  elements.resetCountdown.textContent = event.status === 'scheduled' && event.effectiveAt ? (Date.parse(event.effectiveAt) > Date.now() ? formatCountdown(event.effectiveAt) : ja ? '予定時刻を経過・実施確認待ち' : 'Scheduled time passed; awaiting confirmation') : '';
-  const sourceNames = (event.sources || [event.source]).map(s => s.author ? `@${s.author}` : new URL(s.url).hostname);
+  elements.resetCountdown.textContent = event.status === 'scheduled' && event.effectiveAt && !approximate ? (Date.parse(event.effectiveAt) > Date.now() ? formatCountdown(event.effectiveAt) : ja ? '予定時刻を経過・実施確認待ち' : 'Scheduled time passed; awaiting confirmation') : '';
+  const sourceNames = (event.sources || [event.source]).map(s => s.type === 'x' && s.author ? `@${s.author}` : s.author || new URL(s.url).hostname);
   elements.resetSources.textContent = `${ja ? '情報源' : 'Sources'}：${[...new Set(sourceNames)].join(' · ')}\n${ja ? '投稿' : 'Published'}：${formatDate(event.publishedAt)}`;
   const sourceLabel = t('resetAlertSource');
   elements.resetAlertLink.textContent = sourceLabel;
@@ -563,7 +568,6 @@ async function initialize() {
     ? await window.codexUsage.setMinimumMode(true)
     : await window.codexUsage.getMinimumMode();
   applyLanguage();
-  fitWindowContent();
 }
 initialize();
 window.codexUsage.isPinned().then((pinned) => elements.pinButton.classList.toggle('active', pinned));

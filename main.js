@@ -6,10 +6,11 @@ const { NotificationPump } = require('./src/notification-pump');
 const { NotificationSound } = require('./src/notification-sound');
 const { ResetFeedReader } = require('./src/reset-feed');
 const { collectSystemMetrics } = require('./src/system-metrics');
-const { loadWindowState, saveWindowState } = require('./src/window-state');
+const { loadWindowState, saveWindowState, restoredBounds } = require('./src/window-state');
 const { SecureTokenStore } = require('./src/secure-token-store');
 const { XApiSource } = require('./src/x-api-source');
 const { OfficialSource } = require('./src/official-source');
+const { OpenTheRankSource } = require('./src/opentherank-source');
 const { ResetNotifier, normalizeNotifications } = require('./src/reset-notifier');
 const { safeSourceUrl } = require('./src/reset-event');
 let resetNotifier;
@@ -46,7 +47,7 @@ let tray;
 let isQuitting = false;
 let uiLanguage = 'ja';
 let isMinimumMode = false;
-let standardWindowBounds = { width: 372, height: 800 };
+let restoringWindow = false;
 let preferences;
 let preferencesPath;
 let resetFeedReader;
@@ -105,17 +106,17 @@ function trayCopy() {
 }
 
 function createWindow() {
-  const bounds = preferences.bounds || { width: 372, height: 800 };
-  const display = Number.isFinite(bounds.x) && Number.isFinite(bounds.y)
-    ? screen.getDisplayMatching(bounds) : screen.getPrimaryDisplay();
+  const saved = (isMinimumMode ? preferences.minimumBounds : preferences.standardBounds) || preferences.bounds || {};
+  const hasPosition = Number.isFinite(saved.x) && Number.isFinite(saved.y);
+  const display = hasPosition ? screen.getDisplayMatching(saved) : screen.getPrimaryDisplay();
   const availableHeight = display.workArea.height;
+  const bounds = restoredBounds(preferences, isMinimumMode, display.workArea);
   mainWindow = new BrowserWindow({
-    x: bounds.x,
-    y: bounds.y,
-    width: Math.max(372, bounds.width),
-    height: Math.min(availableHeight, Math.max(800, bounds.height)),
-    minWidth: 340,
-    minHeight: Math.min(604, availableHeight),
+    width: bounds.width,
+    height: bounds.height,
+    ...(hasPosition ? { x: bounds.x, y: bounds.y } : {}),
+    minWidth: isMinimumMode ? 292 : 340,
+    minHeight: Math.min(isMinimumMode ? 124 : 604, availableHeight),
     maxWidth: 460,
     show: false,
     frame: false,
@@ -147,8 +148,9 @@ function createWindow() {
 }
 
 function savePreferences() {
-  if (!mainWindow || mainWindow.isDestroyed() || !preferencesPath) return;
+  if (restoringWindow || !mainWindow || mainWindow.isDestroyed() || !preferencesPath) return;
   preferences.bounds = mainWindow.getBounds();
+  preferences[isMinimumMode ? 'minimumBounds' : 'standardBounds'] = preferences.bounds;
   preferences.minimumMode = isMinimumMode;
   preferences.refreshIntervalMs = reader.refreshIntervalMs;
   preferences.language = uiLanguage;
@@ -156,19 +158,19 @@ function savePreferences() {
 }
 
 function setMinimumMode(enabled) {
-  isMinimumMode = enabled === true;
-  if (isMinimumMode) {
-    standardWindowBounds = mainWindow.getBounds();
-    mainWindow.setMinimumSize(292, 124);
-    mainWindow.setSize(310, 390, true);
-  } else {
-    mainWindow.setMinimumSize(340, 604);
-    mainWindow.setSize(
-      Math.max(372, standardWindowBounds.width),
-      Math.min(screen.getDisplayMatching(mainWindow.getBounds()).workArea.height, Math.max(800, standardWindowBounds.height)),
-      true,
-    );
-  }
+  const next = enabled === true;
+  if (next === isMinimumMode) return isMinimumMode;
+  savePreferences();
+  restoringWindow = true;
+  try {
+    isMinimumMode = next;
+    const saved = (next ? preferences.minimumBounds : preferences.standardBounds) || mainWindow.getBounds();
+    const area = screen.getDisplayMatching({ ...mainWindow.getBounds(), ...saved }).workArea;
+    mainWindow.setMinimumSize(next ? 292 : 340, Math.min(next ? 124 : 604, area.height));
+    const bounds = restoredBounds(preferences, next, area, mainWindow.getBounds());
+    mainWindow.setBounds(bounds);
+  } finally { restoringWindow = false; }
+  savePreferences();
   return isMinimumMode;
 }
 
@@ -241,13 +243,14 @@ if (hasSingleInstanceLock) {
       cachePath: path.join(app.getPath('userData'), 'quota-glance-reset-feed.json'),
       directSource: new XApiSource({ getToken: () => xApiTokenStore.getToken() }),
       officialSource: new OfficialSource(),
+      trackerSource: new OpenTheRankSource(),
     });
     preferences = loadWindowState(preferencesPath);
+    isMinimumMode = preferences.minimumMode;
     resetNotifier = new ResetNotifier({ statePath: path.join(app.getPath('userData'), 'quota-glance-notifications.json'), send: sendResetNotification, getSettings: () => preferences.notifications, getLanguage: () => uiLanguage });
     uiLanguage = preferences.language;
     reader.setRefreshInterval(preferences.refreshIntervalMs);
     createWindow();
-    if (preferences.minimumMode) setMinimumMode(true);
     createTray();
     reader.on('change', publish);
     resetFeedReader.on('change', (state) => {

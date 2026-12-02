@@ -12,6 +12,8 @@ Quota Glanceは、利用者の個人情報・利用統計を開発者へ送信�
 
 ウィンドウ・表示設定、告知キャッシュ、通知設定と重複防止履歴は端末内に保存します。公開JSON・公式ステータスRSSを取得し、任意のX API設定時はX APIに接続します。配信元には通常の接続情報（IPアドレスなど）が届きますが、Codexセッション本文・利用量・端末識別子は送信しません。公開フィードには原典URL・作者・公開日時・対象・予定時刻などの構造化メタデータを含みます。投稿全文・画像・返信・APIトークン・Googleアラートの非公開RSS URLは公開しません。
 
+OpenTheRankの公開リセット予告ページも取得します。この取得にはアカウント情報や利用量を含めません。
+
 ## English
 
 Quota Glance sends no personal information or usage analytics to its publisher. It contains no advertising, telemetry, crash reporting, or analytics. An optional user-owned X API token is stored locally with Windows encryption and sent only to X API for authentication.
@@ -21,6 +23,8 @@ To display usage information, the software reads Codex session files stored loca
 Idle polling uses the installed Codex app-server. Codex authenticates with OpenAI using its existing login and retrieves read-only account quota data. Quota Glance does not read, copy or store those credentials, start conversations, or send inference requests. OpenAI receives Codex's ordinary authentication and connection information; retrieved usage values remain on the device.
 
 Window preferences, announcement cache, notification settings and deduplication history remain on the device. The app retrieves a public JSON feed and official status RSS, and optionally connects to X API. Hosts receive ordinary connection data such as an IP address, but no Codex session content, usage values or device identifiers. Public schema-v3 metadata includes source URL, author, publication time, scope and announced timing. Full text, media, replies, tokens and private Alerts URLs are never published.
+
+The app also retrieves the public OpenTheRank reset tracker without sending account or usage data.
 
 Publisher: VOLCANE
 
