@@ -12,10 +12,14 @@ const { XApiSource } = require('./src/x-api-source');
 const { OfficialSource } = require('./src/official-source');
 const { OpenTheRankSource } = require('./src/opentherank-source');
 const { ResetNotifier, normalizeNotifications } = require('./src/reset-notifier');
+const { QuotaRecoveryDelivery } = require('./src/quota-recovery-delivery');
+const { githubRecoveryDestination } = require('./src/github-recovery-destination');
 const { safeSourceUrl } = require('./src/reset-event');
 let resetNotifier;
 let notificationTimer;
 let notificationSound;
+let recoveryDelivery;
+let recoveryRetryTimer;
 const notificationPump = new NotificationPump((events, usage) => resetNotifier?.update(events, usage), error => console.warn('Notification processing failed:', error.message));
 const liveNotifications = new Set();
 function updateNotifications() {
@@ -224,6 +228,15 @@ function publish(snapshot) {
     mainWindow.webContents.send('usage:changed', snapshot);
     mainWindow.webContents.send('reset-feed:changed', resetFeedReader?.getState() || null);
   }
+  try {
+    if (recoveryDelivery?.observe(snapshot).length) flushRecoveryDelivery();
+  } catch {
+    console.warn('Could not save quota recovery observations.');
+  }
+}
+
+function flushRecoveryDelivery() {
+  recoveryDelivery?.flush().catch(() => console.warn('Could not save quota recovery delivery status.'));
 }
 
 if (hasSingleInstanceLock) {
@@ -248,6 +261,18 @@ if (hasSingleInstanceLock) {
     preferences = loadWindowState(preferencesPath);
     isMinimumMode = preferences.minimumMode;
     resetNotifier = new ResetNotifier({ statePath: path.join(app.getPath('userData'), 'quota-glance-notifications.json'), send: sendResetNotification, getSettings: () => preferences.notifications, getLanguage: () => uiLanguage });
+    try {
+      const repository = process.env.QUOTA_GLANCE_DOT_REPO?.trim().toLowerCase();
+      recoveryDelivery = new QuotaRecoveryDelivery({
+        statePath: path.join(app.getPath('userData'), 'quota-glance-recovery-delivery.json'),
+        createSender: githubRecoveryDestination,
+        destination: repository,
+      });
+      flushRecoveryDelivery();
+      recoveryRetryTimer = setInterval(flushRecoveryDelivery, 60_000);
+    } catch {
+      console.warn('Could not load quota recovery delivery state.');
+    }
     uiLanguage = preferences.language;
     reader.setRefreshInterval(preferences.refreshIntervalMs);
     createWindow();
@@ -268,7 +293,7 @@ if (hasSingleInstanceLock) {
 }
 
 app.on('window-all-closed', (event) => event.preventDefault());
-app.on('before-quit', () => { isQuitting = true; clearInterval(notificationTimer); reader.stop(); resetFeedReader?.stop(); notificationSound?.stop(); });
+app.on('before-quit', () => { isQuitting = true; clearInterval(notificationTimer); clearInterval(recoveryRetryTimer); reader.stop(); resetFeedReader?.stop(); notificationSound?.stop(); });
 
 ipcMain.handle('usage:get', () => reader.getSnapshot());
 ipcMain.handle('usage:refresh', () => reader.refresh());
@@ -280,7 +305,11 @@ ipcMain.handle('reset-feed:refresh', () => resetFeedReader?.refresh() || null);
 ipcMain.handle('x-api:get-status', () => xApiTokenStore?.status() || { configured: false, protected: false });
 ipcMain.handle('x-api:set-token', async (_event, token) => { const status = xApiTokenStore.setToken(token); await resetFeedReader.refresh(); return status; });
 ipcMain.handle('x-api:clear-token', () => xApiTokenStore.clear());
-ipcMain.handle('app:get-preferences', () => preferences);
+ipcMain.handle('app:get-preferences', () => ({ ...preferences, delivery: recoveryDelivery?.state.settings }));
+ipcMain.handle('delivery:set', (_event, value) => {
+  if (!recoveryDelivery || typeof value?.enabled !== 'boolean' || typeof value.repository !== 'string') throw new Error('Invalid settings');
+  return recoveryDelivery.configure(value, githubRecoveryDestination);
+});
 ipcMain.handle('notifications:set', (_event, value) => { preferences.notifications = normalizeNotifications(value); savePreferences(); updateNotifications(); return preferences.notifications; });
 ipcMain.handle('notifications:test', () => sendResetNotification({ title: 'Quota Glance', body: uiLanguage === 'ja' ? 'Windows通知のテストです。' : 'Windows notification test.' }, { effect: false }));
 ipcMain.handle('app:set-opacity', (_event, opacity) => {

@@ -78,6 +78,7 @@ function normalizeLimit(limit) {
   const windowMinutes = numericValue(limit.window_minutes);
   return {
     usedPercent: Number.isFinite(usedPercent) ? Math.min(100, Math.max(0, usedPercent)) : null,
+    hasObservedUsage: Number.isFinite(usedPercent) && usedPercent >= 0 && usedPercent <= 100,
     remainingPercent: Number.isFinite(usedPercent) ? Math.min(100, Math.max(0, 100 - usedPercent)) : null,
     resetsAt: Number.isFinite(resetsAt) ? new Date(resetsAt * 1000).toISOString() : null,
     windowMinutes: Number.isFinite(windowMinutes) ? windowMinutes : null,

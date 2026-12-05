@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('codexUsage', {
     return () => ipcRenderer.removeListener('reset-feed:changed', listener);
   },
   getPreferences: () => ipcRenderer.invoke('app:get-preferences'),
+  setDelivery: value => ipcRenderer.invoke('delivery:set', value),
   onResetNotification: (callback) => {
     const listener = () => callback();
     ipcRenderer.on('reset-notification:shown', listener);

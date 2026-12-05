@@ -68,6 +68,16 @@ GoogleアラートやGitHub Actionsには配信・実行の遅延があります
 
 フィードを運用する開発者は、リポジトリの`GOOGLE_ALERT_RSS_URL` Actions secretを設定してください。RSS URLはGitHub Actions内でのみ使用し、生成される公開フィードには含まれません。
 
+### Dot向け利用枠回復イベント
+
+5時間枠・週間枠が消費ありから残り100%に戻ったことを新しい利用量で確認すると、回復イベントを生成します。初回の100%、キャッシュ、予告、時刻の経過、取得失敗だけでは送信しません。Windows通知と音は個別に設定できます。
+
+1. 通知専用の非公開GitHubリポジトリを用意し、WindowsでGitHub CLI（`gh`）にログインします。専用リポジトリでブランチとPRを作成できるアカウントを使用してください。
+2. 個人Dotの会話で、そのリポジトリの新規PRを受けるGitHubイベントタスクを作成します。DotのActivityに登録されたことを確認し、PR本文の `eventId`、`window`、`observedAt` を受信した後の動作をDot側で指定します。
+3. 通常表示の「設定」→「Dotへの外部配信」を開きます。非公開GitHubリポジトリを owner/repository 形式で入力し、「回復イベントを送信」をオンにします。オフにする場合も同じチェックを外します。変更はすぐに反映され、次回起動時にも保持されます。初回はオフです。以前の起動ファイルで有効にしていた配信先と状態は初回に引き継ぎます。
+
+各イベントのPR本文はイベントID、枠（`fiveHour` / `weekly`）、回復を確認したUTC時刻のJSONです。同じIDには同じブランチを使い、再送時は終了済みを含む既存PRの内容を確認します。GitHubの受領後はDot側のタスクが処理を担当します。配信先の変更または無効化時には、以前の未送信イベントを取り消します。PRとブランチは専用リポジトリに残ります。
+
 ## Windowsの警告について
 
 現在の配布版はコード署名されていません。Windows SmartScreenが警告を表示する場合があります。配布ページに掲載されたSHA-256チェックサムとダウンロードファイルの値を照合してください。
@@ -107,5 +117,7 @@ Reset Announcement Watcher checks the public schema-v3 feed and official status 
 Native Windows notifications default to confirmed announcements only. Detection, configurable 30/10-minute reminders, revisions, completion and local quota recovery are supported, with persistent deduplication. Local recovery is not proof of a global reset. Cards expire 48 hours after first acquisition; scheduled cards are not dismissed just because the quota was already full. Active/completed cards close at weekly 100%. No card appears without an announcement. Public metadata includes source, author, publication/detection times and classification, but never full post text, media, tokens or the private Alerts URL. Delivery depends on source and scheduler latency. Discord/Webhook delivery is not included in this release.
 
 Quota Glance is independently developed by VOLCANE. It is not provided, endorsed, sponsored, or supported by OpenAI. See [PRIVACY.md](PRIVACY.md), [NOTICE.md](NOTICE.md), and [LICENSE](LICENSE) for details.
+
+Optional recovery delivery uses a dedicated private GitHub repository and is disabled by default. Configure a GitHub PR event task in your personal dot, enter owner/repository under Settings → External delivery to Dot, and turn on Send quota recovery events. Changes apply immediately and persist across restarts. The GitHub CLI must be authenticated. Each recovery creates one PR containing the event ID, quota window and UTC observation time.
 
 Download the latest Windows build from [GitHub Releases](https://github.com/VolcaneGD/quota-glance/releases/latest).

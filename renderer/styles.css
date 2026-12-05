@@ -168,6 +168,7 @@ button { font: inherit; }
 .notification-settings input[type="checkbox"] { accent-color:var(--accent); margin:0; }
 .notification-settings input[type="text"] { width:90px; margin-left:auto; background:var(--bg); border:1px solid var(--line); color:var(--text); border-radius:5px; padding:5px; }
 .notification-settings p:empty { display:none; }
+.delivery-settings #delivery-repo { width:100%; box-sizing:border-box; margin:6px 0 0; }
 .x-api-settings[open] summary { margin-bottom:10px; }
 .minimum-mode .notification-settings { display:none; }
 .minimum-mode #reset-sources, .minimum-mode #reset-countdown { display:none; }

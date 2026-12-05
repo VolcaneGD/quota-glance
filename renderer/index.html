@@ -110,6 +110,13 @@
         <p id="notification-result" role="status"></p>
         <button id="notify-test" class="refresh-button" type="button">通知テスト</button>
       </details>
+      <details class="notification-settings delivery-settings">
+        <summary id="delivery-summary">Dotへの外部配信</summary>
+        <label><input id="delivery-enabled" type="checkbox" disabled /><span id="delivery-label">回復イベントを送信</span></label>
+        <label for="delivery-repo" id="delivery-repo-label">非公開GitHubリポジトリ</label>
+        <input id="delivery-repo" type="text" placeholder="owner/repository" spellcheck="false" autocomplete="off" />
+        <p id="delivery-result" role="status"></p>
+      </details>
       <details class="x-api-settings" aria-labelledby="x-api-label">
         <summary id="x-api-summary">情報取得・X API</summary>
         <div class="refresh-settings-heading"><label id="x-api-label" for="x-api-token">任意のX API</label><output id="x-api-status">RSS</output></div>

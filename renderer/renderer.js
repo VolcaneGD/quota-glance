@@ -163,6 +163,29 @@ let opacity = 1;
 let lastSystemMetrics = {};
 let currentResetFeed = null;
 let notificationSettings = {};
+let deliverySettings;
+const deliveryToggle = document.getElementById('delivery-enabled');
+const deliveryRepo = document.getElementById('delivery-repo');
+const deliveryResult = document.getElementById('delivery-result');
+
+deliveryToggle.addEventListener('change', async () => {
+  deliveryToggle.disabled = true;
+  deliveryRepo.disabled = true;
+  try {
+    deliverySettings = await window.codexUsage.setDelivery({
+      enabled: deliveryToggle.checked,
+      repository: deliveryToggle.checked ? deliveryRepo.value : deliverySettings.repository,
+    });
+    deliveryRepo.value = deliverySettings.repository;
+    deliveryResult.textContent = '';
+  } catch {
+    deliveryToggle.checked = deliverySettings.enabled;
+    deliveryResult.textContent = language === 'ja' ? '設定を保存できません。送信先を owner/repository 形式で確認してください。' : 'Could not save. Check the owner/repository destination.';
+  } finally {
+    deliveryToggle.disabled = false;
+    deliveryRepo.disabled = deliverySettings.enabled;
+  }
+});
 function fitWindowContent(event) {
   // Grow only for an explicit settings expansion, never on startup or feed updates.
   if (!event?.target?.open) return;
@@ -374,6 +397,9 @@ function renderResetAlert(state) {
 
 function renderNotificationSettings() {
   const ja = language === 'ja';
+  document.getElementById('delivery-summary').textContent = ja ? 'Dotへの外部配信' : 'External delivery to Dot';
+  document.getElementById('delivery-label').textContent = ja ? '回復イベントを送信' : 'Send quota recovery events';
+  document.getElementById('delivery-repo-label').textContent = ja ? '非公開GitHubリポジトリ' : 'Private GitHub repository';
   const labels = ja ? ['告知・Windows通知', 'Windows通知', '確定告知のみ', '告知取得時', '実施済み・ローカル回復', '参考情報も通知', '何分前に通知', '通知テスト', '情報取得・X API'] : ['Announcements & notifications', 'Windows notifications', 'Confirmed only', 'On detection', 'Completed & local recovery', 'Include reference information', 'Minutes before', 'Test notification', 'Sources & X API'];
   document.getElementById('settings-summary').textContent = ja ? '設定' : 'Settings';
   document.getElementById('reset-schedule-label').textContent = ja ? 'リセットスケジュール' : 'Reset schedule';
@@ -558,6 +584,11 @@ async function initialize() {
   currentSnapshot = await window.codexUsage.get();
   const preferences = await window.codexUsage.getPreferences();
   notificationSettings = preferences.notifications || {};
+  deliverySettings = preferences.delivery;
+  deliveryToggle.disabled = !deliverySettings;
+  deliveryToggle.checked = deliverySettings?.enabled === true;
+  deliveryRepo.value = deliverySettings?.repository || '';
+  deliveryRepo.disabled = !deliverySettings || deliveryToggle.checked;
   opacity = preferences.opacity;
   renderOpacity();
   renderMetrics(await window.codexUsage.getSystemMetrics());

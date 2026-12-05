@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.9 - 2026-12-05
+
+- Optionally send confirmed five-hour and weekly quota recoveries to a personal Dot through a private GitHub repository. Each event contains its ID, quota window, and UTC observation time. Retries reuse the same event ID.
+- Turn external delivery on or off in Settings without restarting. The app saves the choice and repository locally. External delivery starts off for new users.
+
 ## 1.5.8 - 2026-12-02
 
 - Fetch Codex reset previews from OpenTheRank as secondary information. Keep the original post link, merge duplicate announcements with official evidence, and display approximate timing without scheduling reminders for an exact time.
