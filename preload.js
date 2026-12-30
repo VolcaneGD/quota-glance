@@ -18,6 +18,11 @@ contextBridge.exposeInMainWorld('codexUsage', {
   },
   getPreferences: () => ipcRenderer.invoke('app:get-preferences'),
   setDelivery: value => ipcRenderer.invoke('delivery:set', value),
+  onQuotaRecovery: callback => {
+    const listener = (_event, events) => callback(events);
+    ipcRenderer.on('quota:recovered', listener);
+    return () => ipcRenderer.removeListener('quota:recovered', listener);
+  },
   onResetNotification: (callback) => {
     const listener = () => callback();
     ipcRenderer.on('reset-notification:shown', listener);

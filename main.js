@@ -64,7 +64,7 @@ if (!hasSingleInstanceLock) {
 
 const codexHome = process.env.CODEX_HOME || path.join(app.getPath('home'), '.codex');
 const reader = new UsageReader({
-  accountSource: new CodexAccountSource(),
+  accountSource: new CodexAccountSource({ onSample: observeRecovery }),
   roots: [
     path.join(codexHome, 'sessions'),
     path.join(codexHome, 'archived_sessions'),
@@ -228,8 +228,19 @@ function publish(snapshot) {
     mainWindow.webContents.send('usage:changed', snapshot);
     mainWindow.webContents.send('reset-feed:changed', resetFeedReader?.getState() || null);
   }
+}
+
+function observeRecovery(sample) {
   try {
-    if (recoveryDelivery?.observe(snapshot).length) flushRecoveryDelivery();
+    const events = recoveryDelivery?.observe(sample);
+    if (!events?.length) return;
+    flushRecoveryDelivery();
+    resetNotifier?.confirm(events);
+    resetFeedReader?.confirm(events);
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('quota:recovered', events);
+    }
+    updateNotifications();
   } catch {
     console.warn('Could not save quota recovery observations.');
   }

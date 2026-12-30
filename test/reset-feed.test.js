@@ -22,7 +22,8 @@ test('scheduled cards survive an already full local quota, but expire after 48 h
 });
 test('active cards close at 100 percent and dismissed events are not redisplayed', () => {
   const active = { ...event, status: 'active' };
-  const result = reconcileAlertState(active, { remainingPercent: 100 }, {}, now);
+  assert.equal(reconcileAlertState(active, { remainingPercent: 100 }, {}, now).visible, true);
+  const result = reconcileAlertState(active, { remainingPercent: 100, recovered: true }, {}, now);
   assert.equal(result.visible, false);
   assert.equal(reconcileAlertState(active, { remainingPercent: 0 }, result.alertState, now).visible, false);
 });

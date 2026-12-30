@@ -15,7 +15,7 @@ test('account RPC maps independent windows, excludes premium and preserves unkno
   assert.equal(accountSnapshot({ rateLimits: { ...bucket, primary: { usedPercent: null } } }).fiveHour, null);
 });
 
-function fakeServer(getBucket) {
+function fakeServer(getBucket, getAccount = () => null) {
   const calls = [];
   const spawnImpl = () => {
     const child = new EventEmitter(); child.stdout = new EventEmitter(); child.stdin = new EventEmitter();
@@ -23,7 +23,9 @@ function fakeServer(getBucket) {
     child.stdin.write = line => {
       const request = JSON.parse(line); calls.push(request.method);
       if (request.id) queueMicrotask(() => {
-        const result = request.method === 'initialize' ? {} : { rateLimitsByLimitId: { codex: getBucket() } };
+        const result = request.method === 'initialize' ? {}
+          : request.method === 'account/read' ? { account: getAccount() }
+          : { rateLimitsByLimitId: { codex: getBucket() } };
         child.stdout.emit('data', Buffer.from(JSON.stringify({ id: request.id, result }) + '\n'));
       });
     };
@@ -42,7 +44,7 @@ test('polls account without conversation or file changes and throttles network r
   time += 15000;
   assert.equal((await source.read()).fiveHour.remainingPercent, 100);
   assert.equal(server.calls.filter(method => method === 'account/rateLimits/read').length, 2);
-  assert.deepEqual([...new Set(server.calls)], ['initialize', 'initialized', 'account/rateLimits/read']);
+  assert.deepEqual([...new Set(server.calls)], ['initialize', 'initialized', 'account/read', 'account/rateLimits/read']);
   source.stop();
 });
 
@@ -53,6 +55,33 @@ test('hung RPC is bounded and retains the previous observation', async () => {
   source.child.stdin.write = () => {}; time += 16000;
   assert.equal(await source.read(), previous);
   assert.equal(source.child, null);
+  source.stop();
+});
+
+test('only independent RPCs with matching identities yield samples, never cache, error or mixed workspace', async () => {
+  let time = 1000;
+  const samples = [];
+  let workspace = 'alpha';
+  let change = false;
+  const server = fakeServer(() => {
+    if (change) workspace = 'beta';
+    return bucket;
+  }, () => ({ type: 'chatgpt', email: 'test@example.invalid', workspaceName: workspace }));
+  const source = new CodexAccountSource({ resolveExecutable: async () => 'codex.exe',
+    spawnImpl: server.spawnImpl, now: () => time, timeoutMs: 20, onSample: value => samples.push(value) });
+  const display = await source.read();
+  assert.equal(JSON.stringify(display).includes('test@example.invalid'), false);
+  assert.equal(samples[0].weekly.usedPercent, 62);
+  await source.read();
+  assert.equal(samples.length, 1);
+  time += 15000;
+  change = true;
+  await source.read();
+  assert.equal(samples[1], null);
+  time += 15000;
+  source.child.stdin.write = () => {};
+  assert.ok(await source.read());
+  assert.equal(samples[2], null);
   source.stop();
 });
 

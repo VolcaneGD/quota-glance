@@ -1,8 +1,11 @@
-const { randomUUID } = require('node:crypto');
+const { randomUUID, createHmac } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const WINDOW_MINUTES = { fiveHour: 300, weekly: 10080 };
+const CONFIRM_MS = 30_000;
+const MAX_GAP_MS = 90_000;
+// During propagation even the reported next reset slides with each poll.
+const PROPAGATION_MS = 15 * 60_000;
 const MAX_OBSERVATION_AGE_MS = 5 * 60_000;
 const SEND_TIMEOUT_MS = 15_000;
 
@@ -28,6 +31,8 @@ class QuotaRecoveryDelivery {
     this.now = now;
     this.startedAt = now();
     this.state = loadState(statePath);
+    this.state.salt ||= randomUUID();
+    this.candidates = new Map(); // Never resume an interrupted confirmation.
     this.inFlight = null;
     this.controller = new AbortController();
     if (createSender) {
@@ -72,33 +77,53 @@ class QuotaRecoveryDelivery {
     this.state = state;
   }
 
-  observe(snapshot) {
-    const events = [];
-    if (!snapshot || snapshot.unavailableReason) return events;
-
+  // Only called by the RPC source, never by display refreshes or session logs.
+  observe(sample) {
     const now = this.now();
-    const observations = { ...this.state.observations };
-    let changed = false;
-    for (const [window, minutes] of Object.entries(WINDOW_MINUTES)) {
-      const limit = snapshot[window];
-      if (!limit?.hasObservedUsage || limit.windowMinutes !== minutes) continue;
-      const at = Date.parse(snapshot.fieldObservedAt?.[window]);
+    const at = sample?.at;
+    if (!sample?.identity || !Number.isFinite(at) || at < this.startedAt ||
+        at > now || now - at > MAX_OBSERVATION_AGE_MS) {
+      this.candidates.clear();
+      return [];
+    }
+    const account = createHmac('sha256', this.state.salt).update(sample.identity).digest('hex');
+    const observations = this.state.account === account ? { ...this.state.observations } : {};
+    if (this.state.account !== account) this.candidates.clear();
+    const events = [];
+    for (const window of ['fiveHour', 'weekly']) {
+      const limit = sample[window];
       const previous = observations[window];
-      if (!Number.isFinite(at) || at < this.startedAt || at > now ||
-          now - at > MAX_OBSERVATION_AGE_MS || at <= (previous?.at ?? -Infinity)) continue;
-
-      changed = true;
+      if (!Number.isFinite(limit?.usedPercent) || limit.usedPercent < 0 || limit.usedPercent > 100 ||
+          (previous && at < previous.at)) {
+        this.candidates.delete(window);
+        continue;
+      }
+      if (at === previous?.at) {
+        if (limit.usedPercent !== 0) this.candidates.delete(window);
+        continue;
+      }
+      const confirmedAt = previous?.confirmedAt;
       const full = limit.usedPercent === 0;
-      observations[window] = { at, full };
-      if (previous?.full === false && full) {
+      if (!full || previous?.full !== false) {
+        observations[window] = { at, full, confirmedAt };
+        this.candidates.delete(window);
+        continue;
+      }
+      // Preserve the spent baseline until confirmation, including across restart.
+      observations[window] = { at, full: false, confirmedAt };
+      const first = this.candidates.get(window);
+      if (first == null || at - previous.at > MAX_GAP_MS) {
+        this.candidates.set(window, at);
+      } else if (at - first >= CONFIRM_MS) {
+        observations[window].full = true;
+        this.candidates.delete(window);
+        if (confirmedAt != null && first - confirmedAt < PROPAGATION_MS) continue;
+        observations[window].confirmedAt = at;
         events.push({ eventId: randomUUID(), window, observedAt: new Date(at).toISOString() });
       }
     }
-
-    if (changed) {
-      const pending = this.enabled ? [...this.state.pending, ...events] : [];
-      this.persist({ ...this.state, observations, pending });
-    }
+    const pending = this.enabled ? [...this.state.pending, ...events] : [];
+    this.persist({ ...this.state, account, observations, pending });
     return events;
   }
 

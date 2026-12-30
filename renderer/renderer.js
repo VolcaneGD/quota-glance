@@ -470,11 +470,10 @@ recoveryGlow.addEventListener('animationend', () => {
   if (next) requestAnimationFrame(() => requestAnimationFrame(() => playGlow(next)));
 });
 document.addEventListener('DOMContentLoaded', () => window.codexUsage.onResetNotification?.(() => playGlow('yellow')));
+window.codexUsage.onQuotaRecovery?.(confirmedRecoveries => {
+  if (recoveryTracker.update({ confirmedRecoveries })) playGlow('green');
+});
 function render(snapshot) {
-  if (recoveryTracker.update(snapshot)) {
-    // Simultaneous recoveries are merged, never looped or restarted mid-sweep.
-    playGlow('green');
-  }
   currentSnapshot = snapshot;
   renderMinimumCountdowns();
   if (!snapshot || snapshot.unavailableReason) {

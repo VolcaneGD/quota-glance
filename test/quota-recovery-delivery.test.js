@@ -5,13 +5,19 @@ const path = require('node:path');
 const { test } = require('node:test');
 const { QuotaRecoveryDelivery } = require('../src/quota-recovery-delivery');
 const { ResetNotifier } = require('../src/reset-notifier');
-const { accountSnapshot } = require('../src/codex-account-source');
-const { UsageReader } = require('../src/usage-reader');
+const { recoverySample } = require('../src/codex-account-source');
 const { mergeUsageSnapshots, parseRateLimitLine } = require('../src/usage-reader');
 
 const START = Date.parse('2026-12-04T03:00:00Z');
 const MINUTE = 60_000;
 const iso = time => new Date(time).toISOString();
+
+function rpc(at, fiveHour, weekly, identity = 'one') {
+  return recoverySample({ rateLimitsByLimitId: { codex: {
+    primary: { usedPercent: fiveHour, windowDurationMins: 300 },
+    secondary: { usedPercent: weekly, windowDurationMins: 10080 },
+  } } }, identity, at);
+}
 
 function record(at, { fiveHour, weekly, deadline, weeklyMinutes = 10080 }) {
   const limit = (used, minutes) => used === undefined ? null : {
@@ -54,9 +60,10 @@ test('GUI disable aborts delivery, clears its queue and survives a legacy launch
   const create = destination => new QuotaRecoveryDelivery({ statePath, destination, createSender, now: () => now });
   const d = create();
   assert.deepEqual(d.state.settings, { enabled: true, repository: repo });
-  d.observe(mergeUsageSnapshots([record(now, { fiveHour: 50, weekly: 40 })]));
+  d.observe(rpc(now, 50, 40));
   now++;
-  d.observe(mergeUsageSnapshots([record(now, { fiveHour: 0, weekly: 0 })]));
+  d.observe(rpc(now, 0, 0));
+  d.observe(rpc(now += MINUTE, 0, 0));
   const sending = d.flush();
   await Promise.resolve();
   d.configure({ enabled: false, repository: repo }, createSender);
@@ -70,41 +77,43 @@ test('GUI disable aborts delivery, clears its queue and survives a legacy launch
   assert.equal(create().enabled, true);
 });
 
-test('regular five-hour and weekly recoveries use their own field timestamps', async t => {
+test('independent confirmations use fresh RPC times, merge simultaneous events and deliver only public fields', async t => {
   const h = setup(t);
   const received = [];
-  const delivery = h.create(event => { received.push(event); return true; });
-  const deadline = START + MINUTE;
-  const spent = record(START, { fiveHour: 70, weekly: 40, deadline });
-  assert.deepEqual(delivery.observe(mergeUsageSnapshots([spent])), []);
-
-  const fiveFull = record(deadline + 1000, { fiveHour: 0, deadline: deadline + 300 * MINUTE });
-  const weeklyFull = record(deadline + 2000, { weekly: 0, deadline: deadline + 10080 * MINUTE });
-  h.at(deadline + 2000);
-  delivery.observe(mergeUsageSnapshots([spent, fiveFull, weeklyFull]));
-  await delivery.flush();
-  assert.deepEqual(received.map(({ window, observedAt }) => [window, observedAt]),
-    [['fiveHour', fiveFull.observedAt], ['weekly', weeklyFull.observedAt]]);
+  const d = h.create(event => { received.push(event); return true; });
+  function check(seconds, five, weekly) {
+    const at = START + seconds * 1000;
+    h.at(at);
+    return d.observe(rpc(at, five, weekly)).map(event => event.window);
+  }
+  assert.deepEqual(check(0, 73, 74), []);
+  assert.deepEqual(check(15, 0, 0), []);
+  assert.deepEqual(check(30, 0, 74), []);
+  assert.deepEqual(check(45, 0, 0), ['fiveHour']);
+  assert.deepEqual(check(75, 0, 0), ['weekly']);
+  assert.deepEqual(check(105, 0, 0), []);
+  await d.flush();
+  assert.deepEqual(received.map(e => e.observedAt), [45, 75].map(s => iso(START + s * 1000)));
   assert.notEqual(received[0].eventId, received[1].eventId);
   for (const event of received) assert.deepEqual(Object.keys(event).sort(), ['eventId', 'observedAt', 'window']);
   assert.deepEqual(h.saved().pending, []);
 });
 
-test('a fresh unannounced recovery generates an event even with an unchanged reset schedule', async t => {
+test('transient full followed by 26 percent, repeated every minute, never reaches any notification', async t => {
   const h = setup(t);
-  const delivery = h.create();
-  const deadline = START + 120 * MINUTE;
-  const spent = record(START, { weekly: 0.01, deadline });
-  assert.deepEqual(delivery.observe(mergeUsageSnapshots([spent])), []);
-  h.at(START + MINUTE);
-  const current = record(START + MINUTE, { weekly: 0, deadline });
-  const [event] = delivery.observe(mergeUsageSnapshots([current]));
-  assert.equal(event.window, 'weekly');
-  assert.equal(event.observedAt, current.observedAt);
-  assert.equal(delivery.enabled, false);
-  await delivery.flush();
+  const sent = [];
+  const d = h.create(e => sent.push(e));
+  const notifier = new ResetNotifier({ send: e => sent.push(e) });
+  for (let n = 0; n < 9; n++) {
+    const at = START + n * 30000;
+    h.at(at);
+    const values = n % 2 ? [0, 0] : [73, 74];
+    assert.deepEqual(d.observe(rpc(at, ...values)), []);
+    await notifier.update([], mergeUsageSnapshots([record(at, { fiveHour: values[0], weekly: values[1] })]));
+    await d.flush();
+  }
+  assert.deepEqual(sent, []);
   assert.deepEqual(h.saved().pending, []);
-  assert.deepEqual(delivery.observe(mergeUsageSnapshots([current])), []);
 });
 
 test('deadline and announcement yield Windows notifications; neither they nor a failed read emit a recovery', async t => {
@@ -134,7 +143,12 @@ test('deadline and announcement yield Windows notifications; neither they nor a 
   now += 1000;
   h.at(now);
   const recovered = mergeUsageSnapshots([record(now, { fiveHour: 0, deadline })]);
-  delivery.observe(recovered);
+  delivery.observe(rpc(now, 100));
+  delivery.observe(rpc(now, 0)); // reused timestamp
+  h.at(now += MINUTE);
+  delivery.observe(rpc(now, 0));
+  h.at(now += MINUTE);
+  notifier.confirm(delivery.observe(rpc(now, 0)));
   await delivery.flush();
   await notifier.update([], recovered);
   assert.equal(outbound.length, 1);
@@ -161,8 +175,7 @@ test('initial full, stale per-window values, pre-start records and invalid perce
   const restarted = h.create();
   assert.deepEqual(restarted.observe(mergeUsageSnapshots([record(START + 6 * MINUTE, { weekly: 0 })])), []);
   assert.deepEqual(restarted.observe(mergeUsageSnapshots([record(START + 8 * MINUTE, { weekly: 0 })])), []);
-  const [event] = restarted.observe(mergeUsageSnapshots([record(START + 7 * MINUTE, { weekly: 0 })]));
-  assert.equal(event.window, 'weekly');
+  assert.deepEqual(restarted.observe(mergeUsageSnapshots([record(START + 7 * MINUTE, { weekly: 0 })])), []);
 });
 
 test('pending delivery survives failure and restart, and concurrent flushes share one attempt', async t => {
@@ -174,9 +187,11 @@ test('pending delivery survives failure and restart, and concurrent flushes shar
     failedId = event.eventId;
     throw new Error('temporary transport failure');
   });
-  delivery.observe(mergeUsageSnapshots([record(START, { fiveHour: 80 })]));
+  delivery.observe(rpc(START, 80));
+  h.at(START + 1000);
+  delivery.observe(rpc(START + 1000, 0));
   h.at(START + MINUTE);
-  const full = mergeUsageSnapshots([record(START + MINUTE, { fiveHour: 0 })]);
+  const full = rpc(START + MINUTE, 0);
   delivery.observe(full);
   assert.equal(h.saved().pending.length, 1);
   await Promise.all([delivery.flush(), delivery.flush()]);
@@ -200,9 +215,11 @@ test('pending delivery survives failure and restart, and concurrent flushes shar
 test('disabling delivery cancels pending retries before another observation arrives', async t => {
   const h = setup(t);
   const delivery = h.create(() => false);
-  delivery.observe(mergeUsageSnapshots([record(START, { weekly: 40 })]));
+  delivery.observe(rpc(START, null, 40));
+  h.at(START + 1000);
+  delivery.observe(rpc(START + 1000, null, 0));
   h.at(START + MINUTE);
-  delivery.observe(mergeUsageSnapshots([record(START + MINUTE, { weekly: 0 })]));
+  delivery.observe(rpc(START + MINUTE, null, 0));
   await delivery.flush();
   assert.equal(h.saved().pending.length, 1);
   h.create();
@@ -212,32 +229,91 @@ test('disabling delivery cancels pending retries before another observation arri
   assert.deepEqual(h.saved().pending, []);
 });
 
-test('account refresh publishes both unscheduled recoveries once despite failure and cache replay', async t => {
+test('failure, log fallback, missing fields, stale samples and restart interrupt confirmation', t => {
   const h = setup(t);
-  const received = [];
-  const delivery = h.create(event => { received.push(event); return true; });
-  const snapshot = (at, usedPercent) => accountSnapshot({ rateLimits: {
-    primary: { windowDurationMins: 300, usedPercent },
-    secondary: { windowDurationMins: 10080, usedPercent },
-  } }, iso(at));
-  let read = async () => snapshot(START, 60);
-  const reader = new UsageReader({ roots: [], accountSource: { read: () => read(), stop() {} } });
-  reader.running = true;
-  t.after(() => reader.stop());
-  reader.on('change', value => delivery.observe(value));
-  await reader.refreshAccount(true);
-  h.at(START + MINUTE);
-  read = async () => { throw new Error('offline'); };
-  await reader.refreshAccount(true);
-  read = async () => snapshot(START - MINUTE, 0);
-  await reader.refreshAccount(true);
+  let d = h.create();
+  let at = START;
+  const advance = () => { at += MINUTE; h.at(at); return at; };
+  d.observe(rpc(at, 70, 74));
+  for (const interrupt of [
+    () => d.observe(null),
+    () => d.observe(mergeUsageSnapshots([record(at, { weekly: 0, fiveHour: 0 })])),
+    () => d.observe(rpc(advance(), null, undefined)),
+    () => d.observe(rpc(at - 1000, 0, 0)),
+    () => { d = h.create(); },
+  ]) {
+    assert.deepEqual(d.observe(rpc(advance(), 0, 0)), []);
+    interrupt();
+  }
+  const first = rpc(advance(), 0, 0);
+  assert.deepEqual(d.observe(first), []);
+  advance();
+  assert.deepEqual(d.observe(first), []);
+  assert.deepEqual(d.observe(rpc(at, 0, 0)).map(e => e.window), ['fiveHour', 'weekly']);
+  assert.deepEqual(h.create().observe(rpc(advance(), 0, 0)), []);
   assert.deepEqual(h.saved().pending, []);
-  read = async () => snapshot(START + MINUTE, 0);
-  await reader.refreshAccount(true);
-  await reader.refreshAccount(true);
-  await delivery.flush();
-  assert.deepEqual(received.map(event => event.window), ['fiveHour', 'weekly']);
-  assert.ok(received.every(event => event.observedAt === iso(START + MINUTE)));
+});
+
+test('account switch, initial full, rounded values and other buckets cannot confirm', t => {
+  const h = setup(t);
+  const d = h.create();
+  let at = START;
+  for (const [value, account] of [[74,'a'],[0,'a'],[0,'b'],[0,'b'],[0.01,'b'],[0,'b'],[0.01,'b'],[0,'b']]) {
+    h.at(at);
+    assert.deepEqual(d.observe(rpc(at, value, value, account)), []);
+    at += MINUTE;
+  }
+  assert.equal(recoverySample({ rateLimits: {} }, 'b', at), null);
+  assert.equal(recoverySample({ rateLimitsByLimitId: { premium: {} }, rateLimits: { limitId: 'codex' } }, 'b', at), null);
+  for (const bad of [null, '', '0', -1, 101]) assert.equal(rpc(at, bad).fiveHour, null);
+  h.at(at);
+  assert.equal(d.observe(rpc(at, 0, 0, 'b')).length, 2);
+});
+
+test('moving reset times, rollback after confirmation and restart yield one event per window, then rearm', async t => {
+  const h = setup(t);
+  const sent = [];
+  const send = e => { sent.push(e.window); return true; };
+  let d = h.create(send);
+  async function poll(seconds, usedPercent) {
+    const at = START + seconds * 1000;
+    h.at(at);
+    const limit = windowDurationMins => ({ windowDurationMins, usedPercent, resetsAt: at / 1000 + windowDurationMins * 60 });
+    d.observe(recoverySample({ rateLimits: { limitId: 'codex', primary: limit(300), secondary: limit(10080) } }, 'A', at));
+    await d.flush();
+  }
+  await poll(0, 74);
+  await poll(15, 0);
+  await poll(45, 0);
+  assert.deepEqual(sent, ['fiveHour', 'weekly']);
+  d = h.create(send);
+  await poll(60, 74);
+  await poll(600, 0);
+  await poll(645, 0);
+  assert.deepEqual(sent, ['fiveHour', 'weekly']);
+  await poll(2000, 1);
+  await poll(2015, 0);
+  await poll(2045, 0);
+  assert.deepEqual(sent, ['fiveHour', 'weekly', 'fiveHour', 'weekly']);
+});
+
+test('a long gap restarts confirmation and legacy accountless baselines cannot trigger on upgrade', t => {
+  const h = setup(t);
+  const old = h.create();
+  old.persist({ version: 1, pending: [], observations: { weekly: { at: START - 1, full: false } } });
+  const d = h.create();
+  const poll = (seconds, used) => {
+    h.at(START + seconds * 1000);
+    return d.observe(rpc(START + seconds * 1000, null, used, 'test@example.invalid'));
+  };
+  assert.deepEqual(poll(0, 0), []);
+  assert.deepEqual(poll(30, 0), []);
+  assert.deepEqual(poll(45, 74), []);
+  assert.deepEqual(poll(60, 0), []);
+  assert.deepEqual(poll(160, 0), []);
+  assert.deepEqual(poll(189, 0), []);
+  assert.equal(poll(190, 0).length, 1);
+  assert.equal(JSON.stringify(h.saved()).includes('test@example.invalid'), false);
 });
 
 test('retry reuses the ID after the destination accepts an event but its acknowledgement is lost', async t => {
@@ -252,9 +328,11 @@ test('retry reuses the ID after the destination accepts an event but its acknowl
     return true;
   };
   const delivery = h.create(accept);
-  delivery.observe(mergeUsageSnapshots([record(START, { weekly: 50 })]));
+  delivery.observe(rpc(START, null, 40));
+  h.at(START + 1000);
+  delivery.observe(rpc(START + 1000, null, 0));
   h.at(START + MINUTE);
-  const [event] = delivery.observe(mergeUsageSnapshots([record(START + MINUTE, { weekly: 0 })]));
+  const [event] = delivery.observe(rpc(START + MINUTE, null, 0));
   delivery.persist = () => { throw new Error('acknowledgement could not be saved'); };
   await assert.rejects(delivery.flush(), /acknowledgement could not be saved/);
   await h.create(accept).flush();

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.10 - 2026-12-30
+
+- Confirm five-hour and weekly recovery independently over at least 30 seconds of consecutive full readings from the same Codex account. Ignore transient full values, cached observations and local logs for recovery alerts.
+- Use the same confirmation for Windows notifications, sound, glow, announcement cards and Dot delivery. Group repeated recoveries within 15 minutes per window while keeping deadline alerts independent.
+
 ## 1.5.9 - 2026-12-05
 
 - Optionally send confirmed five-hour and weekly quota recoveries to a personal Dot through a private GitHub repository. Each event contains its ID, quota window, and UTC observation time. Retries reuse the same event ID.

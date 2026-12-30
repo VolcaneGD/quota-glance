@@ -14,7 +14,7 @@ Quota Glanceは、利用者の個人情報・利用統計を開発者へ送信�
 
 OpenTheRankの公開リセット予告ページも取得します。この取得にはアカウント情報や利用量を含めません。
 
-利用枠の回復検知には、各枠の直近の観測時刻と残り100%かどうかを端末内に保存します。外部配信は既定でオフで、送信先は設定されていません。任意でGitHub配信を有効にすると、利用者が指定した非公開リポジトリにGitHub CLIの既存認証でブランチとPRを作成します。GitHubには通常の投稿者情報も記録されます。回復イベントとしては、イベントID、枠の種別、回復の観測時刻（UTC）だけを送信し、未確認の配信は再試行のため端末内に保存します。
+回復判定では `account/read` で取得したメールアドレス、利用プラン、取得可能なワークスペース等の情報を端末内で照合します。識別用にランダムな値とそれを使ったハッシュ、各枠の判定状態・観測時刻・回復確定時刻を端末内に保存します。照合に使ったメールアドレスやワークスペース名は保存・外部配信しません。外部配信は既定でオフで、送信先は設定されていません。任意でGitHub配信を有効にすると、利用者が指定した非公開リポジトリにGitHub CLIの既存認証でブランチとPRを作成します。GitHubには通常の投稿者情報も記録されます。回復イベントとしては、イベントID、枠の種別、回復の観測時刻（UTC）だけを送信し、未確認の配信は再試行のため端末内に保存します。
 
 ## English
 
@@ -28,7 +28,7 @@ Window preferences, announcement cache, notification settings and deduplication 
 
 The app also retrieves the public OpenTheRank reset tracker without sending account or usage data.
 
-Quota recovery detection stores each window's last observation timestamp and whether it was full on the device. External delivery is off by default and no destination is configured. If enabled, the app uses the authenticated GitHub CLI to create a branch and PR in the selected private repository. The event contains only the event ID, quota window and UTC recovery observation time. GitHub also records its usual author and connection metadata. Unacknowledged events are stored locally for retry.
+Recovery detection compares email, plan and available workspace information from `account/read` locally. It stores a random salt, a salted account hash and per-window status, observation and confirmation times on the device. It does not persist or forward the email or workspace name used for comparison. External delivery is off by default and no destination is configured. If enabled, the app uses the authenticated GitHub CLI to create a branch and PR in the selected private repository. The event contains only the event ID, quota window and UTC recovery observation time. GitHub also records its usual author and connection metadata. Unacknowledged events are stored locally for retry.
 
 Publisher: VOLCANE
 

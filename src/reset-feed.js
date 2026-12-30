@@ -56,7 +56,7 @@ function reconcileAlertState(event, weeklyLimit, previousState, now = new Date()
   const state = normalizeAlertState(previousState);
   const dismissalId = event ? `${event.id}:${event.revision || 'legacy'}` : null;
   if (!event || state.dismissedEventIds.includes(dismissalId) || state.dismissedEventIds.includes(event.id)) return { visible: false, alertState: state };
-  if ((event.status !== 'scheduled' || weeklyLimit?.recovered === true) && Number.isFinite(weeklyLimit?.remainingPercent) && weeklyLimit.remainingPercent >= 100) {
+  if (weeklyLimit?.recovered === true && Number.isFinite(weeklyLimit?.remainingPercent) && weeklyLimit.remainingPercent >= 100) {
     state.dismissedEventIds = [...state.dismissedEventIds, dismissalId].slice(-20);
     return { visible: false, alertState: state };
   }
@@ -96,9 +96,12 @@ class ResetFeedReader extends EventEmitter {
 
   getState() { return this.state; }
 
+  confirm(events) {
+    const weekly = events.find(event => event.window === 'weekly');
+    if (weekly) this.localObservation = { observedAt: weekly.observedAt, type: 'quota_recovery' };
+  }
+
   setUsageSnapshot(snapshot) {
-    const previous = this.usageSnapshot?.weekly?.remainingPercent;
-    if (Number.isFinite(previous) && previous < 100 && snapshot?.weekly?.remainingPercent === 100) this.localObservation = { observedAt: this.now(), type: 'quota_recovery' };
     this.usageSnapshot = snapshot;
     this.publish('synced');
   }

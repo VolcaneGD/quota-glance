@@ -32,6 +32,7 @@ test('5-hour recovery survives restart and retries failed Windows delivery', asy
   const options = { statePath, now: () => start, send: async () => ++attempts > 1 };
   await new ResetNotifier(options).update([], { fiveHour: { remainingPercent: 12 } });
   const restarted = new ResetNotifier(options);
+  restarted.confirm([{ window: 'fiveHour', eventId: 'confirmed', observedAt: new Date(restarted.now()).toISOString() }]);
   await restarted.update([], { fiveHour: { remainingPercent: 100 } });
   assert.equal(attempts, 1);
   await new ResetNotifier(options).update([], { fiveHour: { remainingPercent: 100 } });
@@ -67,8 +68,34 @@ test('unconfirmed events and already full initial quota do not produce false com
   await notifier.update([{ ...event, certainty: 'secondary' }], { remainingPercent: 100 }); assert.equal(sent.length, 0);
   await notifier.update([event], { remainingPercent: 100 }); assert.equal(sent.length, 1);
   await notifier.update([event], { remainingPercent: 2 }); await notifier.update([event], { remainingPercent: 100 });
+  assert.equal(sent.length, 1);
+  notifier.confirm([{ window: 'weekly', eventId: 'weekly', observedAt: new Date(start).toISOString() }]);
+  await notifier.update([event]);
   assert.equal(sent.length, 2); assert.match(sent[1].body, /OpenAI全体の完了確認ではありません/);
 });
+test('candidate cannot overwrite imminent deadline or suppress the following cycle', async () => {
+  let time = start;
+  const sent = [];
+  const notifier = new ResetNotifier({ now: () => time, send: copy => { sent.push(copy); return true; } });
+  const update = (remainingPercent, offset) => notifier.update([], { weekly: {
+    remainingPercent, resetsAt: new Date(start + offset).toISOString() } });
+  const next = 86400000;
+  await update(26, 15000);
+  time += 10000;
+  await update(100, next);
+  assert.equal(sent.length, 0);
+  time += 5000;
+  await update(100, next);
+  assert.equal(sent.length, 1);
+  time += 30000;
+  notifier.confirm([{ eventId: 'ok', window: 'weekly', observedAt: new Date(time).toISOString() }]);
+  await update(100, next);
+  assert.equal(sent.length, 1);
+  time = start + next;
+  await update(80, next);
+  assert.equal(sent.length, 2);
+});
+
 test('failed delivery retries, expired events and past deadlines do not generate reminders', async () => {
   let calls = 0; const notifier = new ResetNotifier({ now: () => start + 2 * 3600000, send: async () => ++calls > 1 });
   await notifier.update([event]); await notifier.update([event]); await notifier.update([event]); assert.equal(calls, 2);
@@ -102,7 +129,9 @@ for (const window of ['fiveHour', 'weekly']) {
     const nextDeadline = new Date(time + 3600000).toISOString();
     await new ResetNotifier(options).update([], { [window]: { remainingPercent: 4, resetsAt: nextDeadline } });
     time += 60000;
-    await new ResetNotifier(options).update([], { [window]: { remainingPercent: 100, resetsAt: nextDeadline } });
+    const after = new ResetNotifier(options);
+    after.confirm([{ window, eventId: 'after', observedAt: new Date(after.now()).toISOString() }]);
+    await after.update([], { [window]: { remainingPercent: 100, resetsAt: nextDeadline } });
     assert.equal(sent.length, 1);
     time += 3600000;
     await new ResetNotifier(options).update([], { [window]: { remainingPercent: 40 } });
@@ -114,6 +143,7 @@ for (const window of ['fiveHour', 'weekly']) {
     const resetsAt = new Date(start + 60000).toISOString();
     await notifier.update([], { [window]: { remainingPercent: 5, resetsAt } });
     time += 60000;
+    notifier.confirm([{ window, eventId: 'before', observedAt: new Date(notifier.now()).toISOString() }]);
     await notifier.update([], { [window]: { remainingPercent: 100, resetsAt } });
     await notifier.update([], { [window]: { remainingPercent: 100, resetsAt } });
     assert.equal(sent.length, 1);

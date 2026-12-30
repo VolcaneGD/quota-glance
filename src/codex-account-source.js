@@ -35,9 +35,33 @@ function accountSnapshot(result, observedAt = new Date().toISOString()) {
   return snapshot && { ...snapshot, dataSource: 'account' };
 }
 
+// Keep identity and raw RPC evidence out of display snapshots and renderer IPC.
+function accountIdentity(result) {
+  const account = result?.account;
+  if (account?.type !== 'chatgpt' || !account.email?.trim()) return null;
+  return JSON.stringify([account.email.trim(), account.accountId ?? null,
+    account.workspaceId ?? account.workspaceName ?? null, account.planType ?? null]);
+}
+
+function recoverySample(result, identity, at) {
+  const bucket = result?.rateLimitsByLimitId != null
+    ? result.rateLimitsByLimitId.codex
+    : result?.rateLimits?.limitId === 'codex' && result.rateLimits;
+  if (!identity || !bucket || (bucket.limitId != null && bucket.limitId !== 'codex')) return null;
+  const windows = [bucket.primary, bucket.secondary];
+  function exact(minutes) {
+    const matches = windows.filter(value => value?.windowDurationMins === minutes);
+    if (matches.length !== 1) return null;
+    const { usedPercent } = matches[0];
+    if (!Number.isFinite(usedPercent) || usedPercent < 0 || usedPercent > 100) return null;
+    return { usedPercent };
+  }
+  return { identity, at, fiveHour: exact(300), weekly: exact(10080) };
+}
+
 class CodexAccountSource {
-  constructor({ resolveExecutable = resolveCodexExecutable, spawnImpl = spawn, now = () => Date.now(), timeoutMs = 15000 } = {}) {
-    Object.assign(this, { resolveExecutable, spawnImpl, now, timeoutMs });
+  constructor({ onSample = () => {}, resolveExecutable = resolveCodexExecutable, spawnImpl = spawn, now = () => Date.now(), timeoutMs = 15000 } = {}) {
+    Object.assign(this, { onSample, resolveExecutable, spawnImpl, now, timeoutMs });
     this.pending = new Map();
     this.nextId = 1;
     this.nextPollAt = 0;
@@ -107,9 +131,16 @@ class CodexAccountSource {
     this.inFlight = (async () => {
       try {
         await this.connect();
-        const snapshot = accountSnapshot(await this.request('account/rateLimits/read'), new Date(this.now()).toISOString());
+        const identify = async () => accountIdentity(await this.request('account/read', { refreshToken: false }).catch(() => null));
+        const before = await identify();
+        const result = await this.request('account/rateLimits/read');
+        const at = this.now();
+        const snapshot = accountSnapshot(result, new Date(at).toISOString());
+        const stable = before && before === await identify();
+        this.onSample(recoverySample(result, stable ? before : null, at));
         if (snapshot) this.snapshot = snapshot;
       } catch {
+        this.onSample(null);
         // Fail closed: retain the last real observation; never synthesize 100%.
         this.nextPollAt = this.now() + 60000;
         this.disconnect();
@@ -122,4 +153,4 @@ class CodexAccountSource {
   stop() { this.stopped = true; this.disconnect(); }
 }
 
-module.exports = { CodexAccountSource, accountSnapshot, resolveCodexExecutable };
+module.exports = { recoverySample, CodexAccountSource, accountSnapshot, resolveCodexExecutable };

@@ -27,6 +27,9 @@ class ResetNotifier {
     try { const stored = JSON.parse(fs.readFileSync(statePath, 'utf8')); if (stored.events && stored.sent) this.state = stored; } catch {}
     this.previousLimits = this.state.previousLimits ||= {};
     this.state.pendingRecoveries ||= {};
+    for (const [window, pending] of Object.entries(this.state.pendingRecoveries)) {
+      if (!pending?.eventId) delete this.state.pendingRecoveries[window];
+    }
     this.state.awaitingQuotaRecovery ||= {};
   }
   persist() {
@@ -34,6 +37,10 @@ class ResetNotifier {
     fs.mkdirSync(path.dirname(this.statePath), { recursive: true });
     const tmp = `${this.statePath}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(this.state), 'utf8'); fs.renameSync(tmp, this.statePath);
+  }
+  confirm(events) {
+    for (const event of events) this.state.pendingRecoveries[event.window] = event;
+    this.persist();
   }
   async update(events = [], usage = {}) {
     const settings = normalizeNotifications(this.getSettings());
@@ -43,8 +50,6 @@ class ResetNotifier {
     for (const window of ['fiveHour', 'weekly']) {
       const limit = limits[window];
       const remaining = limit?.remainingPercent;
-      const recovered = Number.isFinite(this.previousLimits[window]) && this.previousLimits[window] < 100 && remaining === 100;
-      if (recovered) this.state.pendingRecoveries[window] = { resetsAt: limit.resetsAt, observedAt: new Date(now).toISOString() };
       if (now - Date.parse(this.state.pendingRecoveries[window]?.observedAt) >= 10 * 60000) delete this.state.pendingRecoveries[window];
       if (Number.isFinite(remaining)) this.previousLimits[window] = remaining;
       const ja = this.getLanguage() !== 'en';
@@ -52,34 +57,37 @@ class ResetNotifier {
       const scheduledAt = this.state.quotaSchedules[window];
       const scheduled = Date.parse(scheduledAt);
       const due = Number.isFinite(scheduled) && now >= scheduled && now - scheduled < 10 * 60000;
+      const recovered = Boolean(this.state.pendingRecoveries[window]);
       if (settings.enabled && settings[window]) {
         const sendOnce = async (key, copy) => { if (!this.state.sent[key] && await this.send(copy)) this.state.sent[key] = new Date(now).toISOString(); };
         const pending = this.state.pendingRecoveries[window];
         if (settings.completed && pending) {
           const copy = notificationCopy({}, 'local', this.getLanguage());
-          const account = usage?.dataSource === 'account';
-          copy.body = ja ? `${label}：Codexの${account ? 'アカウント情報' : 'ローカル記録'}で残り100%への回復を確認しました。OpenAI全体の完了確認ではありません。` : `${label}: Codex ${account ? 'account data' : 'local records'} show quota restored to 100%. This does not confirm a global reset.`;
-          const key = `local:${window}:${pending.resetsAt || pending.observedAt}`;
+          copy.body = ja ? `${label}：Codexのアカウント情報で残り100%への回復を確認しました。OpenAI全体の完了確認ではありません。` : `${label}: Codex account data show quota restored to 100%. This does not confirm a global reset.`;
+          const key = `local:${window}:${pending.eventId}`;
           // A deadline toast and the subsequent 100% observation are one reset.
           if (this.state.awaitingQuotaRecovery[window]) this.state.sent[key] = new Date(now).toISOString();
           else await sendOnce(key, copy);
           if (this.state.sent[key]) {
-            const completedDeadline = this.state.awaitingQuotaRecovery[window] || scheduledAt;
+            // During confirmation the schedule may already refer to the next cycle.
+            const completedDeadline = this.state.awaitingQuotaRecovery[window] ||
+              (Math.abs(scheduled - now) < 10 * 60000 ? scheduledAt : null);
             if (completedDeadline) this.state.sent[`quota-time:${window}:${completedDeadline}`] = new Date(now).toISOString();
             delete this.state.awaitingQuotaRecovery[window];
             delete this.state.pendingRecoveries[window];
           }
         }
-        if (due && !recovered && !pending) {
+        if (due && !recovered) {
           const key = `quota-time:${window}:${scheduledAt}`;
           const alreadySent = this.state.sent[key];
-          await sendOnce(key, { title: ja ? `Quota Glance — ${label}のリセット時刻` : `Quota Glance — ${label} reset time`, body: ja ? 'Codexが記録した通常のリセット時刻になりました。利用枠への反映は次のローカル記録で確認します。' : 'The regular reset time recorded by Codex has arrived. Quota recovery awaits the next local record.' });
+          await sendOnce(key, { title: ja ? `Quota Glance — ${label}のリセット時刻` : `Quota Glance — ${label} reset time`, body: ja ? 'Codexが記録した通常のリセット時刻になりました。利用枠への反映はアカウント情報で確認します。' : 'The regular reset time recorded by Codex has arrived. Quota recovery awaits account confirmation.' });
           if (!alreadySent && this.state.sent[key]) this.state.awaitingQuotaRecovery[window] = scheduledAt;
         }
       }
       // Evaluate the old deadline before accepting the next cycle's schedule.
       const retryDeadline = due && !recovered && settings.enabled && settings[window] && !this.state.sent[`quota-time:${window}:${scheduledAt}`];
-      if (!retryDeadline && Number.isFinite(Date.parse(limit?.resetsAt)) && Date.parse(limit.resetsAt) > now) this.state.quotaSchedules[window] = limit.resetsAt;
+      const preserveDeadline = remaining === 100 && !recovered && scheduled > now;
+      if (!preserveDeadline && !retryDeadline && Number.isFinite(Date.parse(limit?.resetsAt)) && Date.parse(limit.resetsAt) > now) this.state.quotaSchedules[window] = limit.resetsAt;
       if (!settings.enabled || !settings[window] || !settings.completed) delete this.state.pendingRecoveries[window];
     }
     for (const event of events) {

@@ -12,19 +12,19 @@ test('initial data and repeated refreshes never play the success effect', () => 
 test('only quota recovery triggers the effect; credit increases never do', () => {
   const tracker = new RecoveryTracker();
   tracker.update({ fiveHour: { remainingPercent: 3 }, weekly: { remainingPercent: 7 }, credits: { balance: 10 } });
-  assert.equal(tracker.update({ fiveHour: { remainingPercent: 100 } }), true);
+  assert.equal(tracker.update({ fiveHour: { remainingPercent: 100 }, confirmedRecoveries: [{ eventId: "ok" }] }), true);
   assert.equal(tracker.update({ fiveHour: { remainingPercent: 100 } }), false);
-  assert.equal(tracker.update({ weekly: { remainingPercent: 100 } }), true);
+  assert.equal(tracker.update({ weekly: { remainingPercent: 100 }, confirmedRecoveries: [{ eventId: "ok" }] }), true);
   assert.equal(tracker.update({ credits: { balance: 20 } }), false);
   assert.equal(tracker.update({ credits: { balance: 20 } }), false);
   assert.equal(tracker.update({ credits: { balance: 18 } }), false);
 });
-test('missing data and unavailable responses do not discard baselines', () => {
+test('unconfirmed full after missing data does not flash', () => {
   const tracker = new RecoveryTracker();
   tracker.update({ weekly: { remainingPercent: 0 }, credits: { balance: 0 } });
   assert.equal(tracker.update({ unavailableReason: 'offline' }), false);
   assert.equal(tracker.update({ credits: { balance: null } }), false);
-  assert.equal(tracker.update({ weekly: { remainingPercent: 100 }, credits: { balance: 5 } }), true);
+  assert.equal(tracker.update({ weekly: { remainingPercent: 100 }, credits: { balance: 5 } }), false);
 });
 test('delayed credit balances do not flash while quotas remain unchanged', () => {
   const tracker = new RecoveryTracker();

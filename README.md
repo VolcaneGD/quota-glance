@@ -58,9 +58,9 @@ Quota Glance自身は認証トークンやAPIキーを読みません。イン�
 
 通知は既定で確定告知のみです。「告知・Windows通知」を開くと検知時、事前通知の分数、実施済み・ローカル回復、参考情報の通知を設定できます。参考情報を通知するには「確定告知のみ」を解除し、「参考情報も通知」を有効にします。Windowsの通知テストもできます。通知をクリックするとアプリを開きます。同じ告知・通知種別は再起動しても繰り返し通知しません。設定・履歴は端末内に保存します。
 
-5時間枠と週間枠の通知はそれぞれ有効・無効を切り替えられます。通常のリセット時刻到達とローカル記録での回復通知も個別設定に従います。時刻到達の通知は実際の利用枠回復を断定しません。告知に対象枠が書かれていない場合は共通告知として扱い、どちらかの枠が有効なら一度通知します。両方が無効なら告知通知も送りません。通常時刻はアプリが事前に記録した予定に限り、10分以上遅れて起動した場合は過去の時刻到達通知を出しません。
+5時間枠と週間枠の通知はそれぞれ有効・無効を切り替えられます。通常のリセット時刻到達とアカウント情報での回復通知も個別設定に従います。時刻到達の通知は実際の利用枠回復を断定しません。告知に対象枠が書かれていない場合は共通告知として扱い、どちらかの枠が有効なら一度通知します。両方が無効なら告知通知も送りません。通常時刻はアプリが事前に記録した予定に限り、10分以上遅れて起動した場合は過去の時刻到達通知を出しません。
 
-告知がない場合はカードを表示しません。カードは最初の取得から48時間で閉じます。予定カードは取得時点の残り100%だけでは閉じず、実施中・実施済みのカードは週間残り100%で閉じます。残り100%への回復はローカル記録の確認であり、OpenAI全体のリセット完了の証拠にはしません。
+告知がない場合はカードを表示しません。カードは最初の取得から48時間で閉じます。予定カードは取得時点の残り100%だけでは閉じず、実施中・実施済みのカードも週間枠の回復確定後に閉じます。個人の利用枠の回復は、OpenAI全体のリセット完了の証拠にはしません。
 
 公開フィード（schema v3）には原典URL、作者、公開・検知日時、対象範囲、状態、時刻・範囲、確定度と改訂情報を含めます。投稿全文、画像、返信、RSS URL、APIトークンは公開しません。監視対象は `src/announcement-sources.json` で外部化しています。公式ステータスRSSと任意のX APIを監視し、Googleアラートに公式ページが含まれた場合は原典の本文・公開日を確認します。Help Center・ブログの監視ページは `officialPages` に追加できます。公式コミュニティの一般ユーザー投稿は自動で公式扱いにしません。Discord/Webhookは今回のWindows通知版には含みません。
 
@@ -70,7 +70,7 @@ GoogleアラートやGitHub Actionsには配信・実行の遅延があります
 
 ### Dot向け利用枠回復イベント
 
-5時間枠・週間枠が消費ありから残り100%に戻ったことを新しい利用量で確認すると、回復イベントを生成します。初回の100%、キャッシュ、予告、時刻の経過、取得失敗だけでは送信しません。Windows通知と音は個別に設定できます。
+5時間枠・週間枠ごとに、同一アカウントで消費を確認した後、公式の `account/rateLimits/read` の codex 枠で使用率が厳密に0の応答が30秒以上にわたり連続した場合に回復を確定します。Windowsの回復通知、発光、Dot配信はこの判定を共用します。表示用のローカル記録では確定しません。取得失敗、対象の欠損、90秒を超える取得間隔、再起動で確認をやり直します。同一枠で確定後15分以内に始まった再回復は反映中の揺れとしてまとめます。アカウントを識別できない場合や、確認前に再び消費した場合は回復通知が出ません。通常の時刻到達通知は別に動作します。初回の100%、キャッシュ、予告、時刻の経過、取得失敗だけでは送信しません。Windows通知と音は個別に設定できます。
 
 1. 通知専用の非公開GitHubリポジトリを用意し、WindowsでGitHub CLI（`gh`）にログインします。専用リポジトリでブランチとPRを作成できるアカウントを使用してください。
 2. 個人Dotの会話で、そのリポジトリの新規PRを受けるGitHubイベントタスクを作成します。DotのActivityに登録されたことを確認し、PR本文の `eventId`、`window`、`observedAt` を受信した後の動作をDot側で指定します。
@@ -114,9 +114,11 @@ The installed Codex CLI or desktop-bundled app-server handles existing authentic
 
 Reset Announcement Watcher checks the public schema-v3 feed and official status RSS every 60 seconds. Google Alerts is a supplementary sensor and cannot independently confirm a reset. An optional user-owned X API token allows direct verification of configured accounts. Only posts published in the preceding three days are accepted. Explicit dates and timezones are preserved; relative times remain windows, and unspecified times are never predicted. Scheduled, active, completed, official incomplete and secondary information are distinguished.
 
-Native Windows notifications default to confirmed announcements only. Detection, configurable 30/10-minute reminders, revisions, completion and local quota recovery are supported, with persistent deduplication. Local recovery is not proof of a global reset. Cards expire 48 hours after first acquisition; scheduled cards are not dismissed just because the quota was already full. Active/completed cards close at weekly 100%. No card appears without an announcement. Public metadata includes source, author, publication/detection times and classification, but never full post text, media, tokens or the private Alerts URL. Delivery depends on source and scheduler latency. Discord/Webhook delivery is not included in this release.
+Native Windows notifications default to confirmed announcements only. Detection, configurable 30/10-minute reminders, revisions, completion and local quota recovery are supported, with persistent deduplication. Local recovery is not proof of a global reset. Cards expire 48 hours after first acquisition; scheduled cards are not dismissed just because the quota was already full. Active/completed cards close on confirmed weekly recovery. No card appears without an announcement. Public metadata includes source, author, publication/detection times and classification, but never full post text, media, tokens or the private Alerts URL. Delivery depends on source and scheduler latency. Discord/Webhook delivery is not included in this release.
 
 Quota Glance is independently developed by VOLCANE. It is not provided, endorsed, sponsored, or supported by OpenAI. See [PRIVACY.md](PRIVACY.md), [NOTICE.md](NOTICE.md), and [LICENSE](LICENSE) for details.
+
+After observed use, each window requires consecutive exact zero usage readings from the same Codex account and codex bucket spanning at least 30 seconds. Cached or local display data cannot confirm recovery. Failed or missing readings, gaps over 90 seconds and restarts interrupt confirmation. Recoveries starting within 15 minutes of confirmation are merged per window. Unidentified accounts or renewed usage before confirmation can prevent notification. Regular deadline alerts remain independent.
 
 Optional recovery delivery uses a dedicated private GitHub repository and is disabled by default. Configure a GitHub PR event task in your personal dot, enter owner/repository under Settings → External delivery to Dot, and turn on Send quota recovery events. Changes apply immediately and persist across restarts. The GitHub CLI must be authenticated. Each recovery creates one PR containing the event ID, quota window and UTC observation time.
 
