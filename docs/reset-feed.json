@@ -1,5 +1,46 @@
 {
   "schemaVersion": 3,
-  "updatedAt": "2026-12-31T03:11:06.964Z",
-  "events": []
+  "updatedAt": "2026-12-31T10:51:29.099Z",
+  "events": [
+    {
+      "eventId": "x-2138488687654748540",
+      "id": "x-2138488687654748540",
+      "sourceUrl": "https://x.com/i/status/2138488687654748540",
+      "source": {
+        "type": "x",
+        "tier": 3,
+        "author": "thsottiaux",
+        "url": "https://x.com/i/status/2138488687654748540"
+      },
+      "publishedAt": "2026-12-31T07:21:29.000Z",
+      "detectedAt": "2026-12-31T10:51:29.099Z",
+      "type": "unknown",
+      "status": "active",
+      "certainty": "secondary",
+      "scope": "unknown",
+      "effectiveAt": null,
+      "effectiveAtWindow": null,
+      "effectiveAtPrecision": "unknown",
+      "timeDescription": null,
+      "products": [
+        "codex"
+      ],
+      "quotaWindows": [],
+      "evidence": {
+        "explicitReset": false,
+        "explicitTime": false,
+        "explicitScope": false
+      },
+      "canonicalId": "x-2138488687654748540",
+      "revision": "c061ee020027",
+      "sources": [
+        {
+          "type": "x",
+          "tier": 3,
+          "author": "thsottiaux",
+          "url": "https://x.com/i/status/2138488687654748540"
+        }
+      ]
+    }
+  ]
 }
