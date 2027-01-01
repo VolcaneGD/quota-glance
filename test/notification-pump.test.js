@@ -29,7 +29,7 @@ test('cached reset schedules notify at reminder time while Codex and account rea
   const notifier = new ResetNotifier({ now: () => now, send: async copy => { sent.push(copy); return true; } });
   const pump = new NotificationPump((events, usage) => notifier.update(events, usage));
   const event = { eventId: 'idle-schedule', canonicalId: 'idle-schedule', revision: '1',
-    status: 'scheduled', certainty: 'confirmed', scope: 'all_users', quotaWindows: ['fiveHour', 'weekly'],
+    status: 'scheduled', type: 'scheduled_usage_reset', evidence: { explicitReset: true }, certainty: 'confirmed', scope: 'all_users', quotaWindows: ['fiveHour', 'weekly'],
     publishedAt: new Date(now).toISOString(), effectiveAt: new Date(now + 3600000).toISOString(), effectiveAtPrecision: 'exact' };
   const usage = { fiveHour: { remainingPercent: 0 }, weekly: { remainingPercent: 38 } };
   await pump.update([event], usage);

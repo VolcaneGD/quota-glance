@@ -125,7 +125,7 @@ test('deadline and announcement yield Windows notifications; neither they nor a 
   const notifier = new ResetNotifier({ now: () => now, send: copy => { windows.push(copy); return true; }, getLanguage: () => 'en' });
   const deadline = START + MINUTE;
   const current = mergeUsageSnapshots([record(START, { fiveHour: 100, deadline })]);
-  const announcement = { eventId: 'notice', status: 'completed', publishedAt: iso(START), certainty: 'confirmed' };
+  const announcement = { eventId: 'notice', status: 'completed', type: 'global_usage_reset', evidence: { explicitReset: true }, publishedAt: iso(START), certainty: 'confirmed' };
   await notifier.update([announcement], current);
   assert.deepEqual(delivery.observe(current), []);
   now = deadline + 1;

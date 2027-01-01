@@ -14,6 +14,31 @@ function safeSourceUrl(value) {
   return null;
 }
 
+// An X Snowflake contains the original post's creation time. RSS/trackers
+// can report the syndication or indexing time instead, which is not a post date.
+function xPublishedAt(sourceUrl) {
+  const id = /^https:\/\/x\.com\/i\/status\/(\d{18,20})$/.exec(sourceUrl)?.[1];
+  if (!id) return null;
+  const millis = Number((BigInt(id) >> 22n) + 1288834974657n);
+  return Number.isFinite(millis) ? new Date(millis).toISOString() : null;
+}
+
+function isResetAlert(event, recoveries = {}) {
+  if (event?.evidence?.explicitReset !== true ||
+      !['scheduled_usage_reset', 'immediate_usage_reset', 'global_usage_reset', 'banked_reset'].includes(event.type)) return false;
+  if (!['scheduled', 'active'].includes(event.status) || event.type === 'banked_reset') return true;
+  // An already observed reset supersedes an older vague notice, but cannot
+  // supersede a genuinely future announced time or another quota window.
+  const published = Date.parse(event.publishedAt);
+  const deadline = Date.parse(event.effectiveAt || event.effectiveAtWindow?.to);
+  const windows = event.quotaWindows?.length ? event.quotaWindows : ['weekly'];
+  return !windows.every(window => {
+    const recovered = Date.parse(recoveries[window]);
+    return Number.isFinite(recovered) && recovered >= published &&
+      (!Number.isFinite(deadline) || recovered >= deadline);
+  });
+}
+
 function extractTime(text, publishedAt) {
   const published = new Date(publishedAt);
   const relative = text.match(/\b(?:within|in|in the next|within the next)\s+(an?|one|\d+)\s+(hours?|minutes?)\b/i);
@@ -63,17 +88,19 @@ function unknownTime() { return { effectiveAt: null, effectiveAtWindow: null, ef
 
 function extractResetEvent(post, detectedAt = new Date().toISOString()) {
   const text = String(post.text || '').replace(/\s+/g, ' ');
-  const publishedAt = post.created_at || post.publishedAt;
-  const age = Date.parse(detectedAt) - Date.parse(publishedAt);
-  if (!Number.isFinite(age) || age < 0 || age > MAX_AGE_MS || !/\b(codex|chatgpt(?: work)?)\b/i.test(text)) return null;
   const sourceUrl = safeSourceUrl(post.sourceUrl || `https://x.com/${post.author || 'thsottiaux'}/status/${post.id}`);
   if (!sourceUrl) return null;
+  const publishedAt = (post.verifiedOriginal !== true && xPublishedAt(sourceUrl)) || post.created_at || post.publishedAt;
+  const age = Date.parse(detectedAt) - Date.parse(publishedAt);
   const isX = new URL(sourceUrl).hostname === 'x.com';
   const author = String(post.author || '').toLowerCase();
+  const shorthand = isX && author === 'thsottiaux' && /^(?:Codex:\s*)?(?:tomorrow|today)\s*=\s*reset[.!]?$/i.test(text);
+  if (!Number.isFinite(age) || age < 0 || age > MAX_AGE_MS ||
+      (!/\b(codex|chatgpt(?: work)?)\b/i.test(text) && !(shorthand && post.verifiedOriginal === true))) return null;
   const verified = post.verifiedOriginal === true && (isX ? sources.xAccounts.some(a => a.toLowerCase() === author) : sources.officialHosts.includes(new URL(sourceUrl).hostname));
   const tier = verified ? (isX && author === 'thsottiaux' ? 2 : 1) : 3;
   const speculative = /\b(may|might|maybe|possibly|considering|could|suggest(?:ion)?|would|should)\b|\b(?:not|never|won't|will not)\s+(?:\w+\s+){0,2}reset/i.test(text);
-  const briefAnnouncement = /^(?:Codex:\s*)?global reset\s+(?:today|tomorrow|later today|at\s+\d)/i.test(text);
+  const briefAnnouncement = shorthand || /^(?:Codex:\s*)?global reset\s+(?:today|tomorrow|later today|at\s+\d)/i.test(text);
   const explicitReset = !speculative && (briefAnnouncement || /\b(?:(?:we|i)\s+(?:have\s+|are\s+|will\s+)?reset(?:ting)?|we're\s+resetting|we'll\s+reset|will\s+(?:receive\s+(?:a\s+)?(?:full\s+)?reset|be\s+reset)|(?:usage|rate)\s+limits\s+(?:have\s+been\s+|are\s+being\s+|will\s+be\s+)?reset|full\s+reset\s+(?:within|in)|(?:added|receive|available).*banked reset)\b/i.test(text));
   const scope = /\b(?:all|every)\s+paid|\bpaid users\b/i.test(text) ? 'paid_users'
     : /\b(?:all|every)\b.*\busers\b|\beveryone\b/i.test(text) ? 'all_users'
@@ -90,7 +117,7 @@ function extractResetEvent(post, detectedAt = new Date().toISOString()) {
   const certainty = verified ? (explicitReset && scope !== 'unknown' && (status !== 'scheduled' || explicitTime) ? 'confirmed' : 'official') : 'secondary';
   const originalId = /^\d+$/.test(String(post.edit_history_tweet_ids?.[0])) ? post.edit_history_tweet_ids[0] : sourceUrl.split('/').pop();
   const eventId = isX ? `x-${originalId}` : `official-${createHash('sha256').update(sourceUrl).digest('hex').slice(0, 20)}`;
-  const products = [/codex/i.test(text) ? 'codex' : null, /chatgpt/i.test(text) ? 'chatgpt' : null].filter(Boolean);
+  const products = [/codex/i.test(text) || shorthand ? 'codex' : null, /chatgpt/i.test(text) ? 'chatgpt' : null].filter(Boolean);
   const quotaWindows = [/\b(?:5[- ]hour|five[- ]hour)\b/i.test(text) ? 'fiveHour' : null, /\b(?:weekly|week|7[- ]day)\b/i.test(text) ? 'weekly' : null].filter(Boolean);
   const semantic = [products.join(','), quotaWindows.join(','), type.replace(/scheduled_usage_reset|immediate_usage_reset|global_usage_reset/, 'usage_reset'), scope, time.effectiveAt || time.effectiveAtWindow?.to || ''];
   return { eventId, id: eventId, sourceUrl, source: { type: isX ? 'x' : 'official', tier, author: author || null, url: sourceUrl }, publishedAt: new Date(publishedAt).toISOString(), detectedAt, type, status, certainty, scope, ...time,
@@ -117,4 +144,4 @@ function mergeEvents(events) {
   return [...merged.values()].sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
 }
 
-module.exports = { MAX_AGE_MS, safeSourceUrl, extractTime, extractResetEvent, mergeEvents };
+module.exports = { MAX_AGE_MS, safeSourceUrl, xPublishedAt, isResetAlert, extractTime, extractResetEvent, mergeEvents };

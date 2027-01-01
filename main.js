@@ -272,6 +272,7 @@ if (hasSingleInstanceLock) {
     preferences = loadWindowState(preferencesPath);
     isMinimumMode = preferences.minimumMode;
     resetNotifier = new ResetNotifier({ statePath: path.join(app.getPath('userData'), 'quota-glance-notifications.json'), send: sendResetNotification, getSettings: () => preferences.notifications, getLanguage: () => uiLanguage });
+    resetFeedReader.confirm(Object.entries(resetNotifier.getRecoveries()).map(([window, observedAt]) => ({ window, observedAt })));
     try {
       const repository = process.env.QUOTA_GLANCE_DOT_REPO?.trim().toLowerCase();
       recoveryDelivery = new QuotaRecoveryDelivery({

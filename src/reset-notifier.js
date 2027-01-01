@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { isResetAlert } = require('./reset-event');
 const DEFAULT_NOTIFICATIONS = Object.freeze({ enabled: true, fiveHour: true, weekly: true, confirmedOnly: true, announceDetection: true, beforeMinutes: [30, 10], completed: true, secondarySources: false });
 function normalizeNotifications(value = {}) {
   const result = { ...DEFAULT_NOTIFICATIONS };
@@ -31,7 +32,15 @@ class ResetNotifier {
       if (!pending?.eventId) delete this.state.pendingRecoveries[window];
     }
     this.state.awaitingQuotaRecovery ||= {};
+    this.state.recoveries ||= {};
+    // Migrate prior local-confirmation records, not deadline notifications.
+    for (const [key, stamp] of Object.entries(this.state.sent)) {
+      const window = /^local:(weekly|fiveHour):/.exec(key)?.[1];
+      if (window && Number.isFinite(Date.parse(stamp)) &&
+          !(Date.parse(this.state.recoveries[window]) >= Date.parse(stamp))) this.state.recoveries[window] = stamp;
+    }
   }
+  getRecoveries() { return { ...this.state.recoveries }; }
   persist() {
     if (!this.statePath) return;
     fs.mkdirSync(path.dirname(this.statePath), { recursive: true });
@@ -39,7 +48,11 @@ class ResetNotifier {
     fs.writeFileSync(tmp, JSON.stringify(this.state), 'utf8'); fs.renameSync(tmp, this.statePath);
   }
   confirm(events) {
-    for (const event of events) this.state.pendingRecoveries[event.window] = event;
+    for (const event of events) {
+      this.state.pendingRecoveries[event.window] = event;
+      if (['weekly', 'fiveHour'].includes(event.window) && Number.isFinite(Date.parse(event.observedAt)) &&
+          !(Date.parse(this.state.recoveries[event.window]) >= Date.parse(event.observedAt))) this.state.recoveries[event.window] = event.observedAt;
+    }
     this.persist();
   }
   async update(events = [], usage = {}) {
@@ -91,6 +104,7 @@ class ResetNotifier {
       if (!settings.enabled || !settings[window] || !settings.completed) delete this.state.pendingRecoveries[window];
     }
     for (const event of events) {
+      if (!isResetAlert(event, this.state.recoveries)) continue;
       const id = event.canonicalId || event.eventId;
       const old = this.state.events[id] || Object.values(this.state.events).find(e => e.eventId === event.eventId);
       const changed = old && old.revision !== event.revision;

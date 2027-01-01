@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.11 - 2027-01-01
+
+- Recover original X post timestamps from post IDs for secondary feeds instead of treating RSS indexing times as publication dates.
+- Suppress stale reset previews after confirmed quota recovery, including across application restarts. Do not alert on unclassified events; preserve new announcements and explicit future deadlines.
+
 ## 1.5.10 - 2026-12-30
 
 - Confirm five-hour and weekly recovery independently over at least 30 seconds of consecutive full readings from the same Codex account. Ignore transient full values, cached observations and local logs for recovery alerts.
