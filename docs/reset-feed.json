@@ -1,7 +1,47 @@
 {
   "schemaVersion": 3,
-  "updatedAt": "2026-12-31T23:43:17.833Z",
+  "updatedAt": "2027-01-01T04:04:17.590Z",
   "events": [
+    {
+      "eventId": "x-2138509638547222619",
+      "id": "x-2138509638547222619",
+      "sourceUrl": "https://x.com/i/status/2138509638547222619",
+      "source": {
+        "type": "x",
+        "tier": 3,
+        "author": "thsottiaux",
+        "url": "https://x.com/i/status/2138509638547222619"
+      },
+      "publishedAt": "2026-12-31T23:58:57.000Z",
+      "detectedAt": "2027-01-01T04:04:17.590Z",
+      "type": "unknown",
+      "status": "scheduled",
+      "certainty": "secondary",
+      "scope": "unknown",
+      "effectiveAt": null,
+      "effectiveAtWindow": null,
+      "effectiveAtPrecision": "date_only",
+      "timeDescription": "tomorrow",
+      "products": [
+        "chatgpt"
+      ],
+      "quotaWindows": [],
+      "evidence": {
+        "explicitReset": false,
+        "explicitTime": true,
+        "explicitScope": false
+      },
+      "canonicalId": "x-2138509638547222619",
+      "revision": "696a8f9be2c0",
+      "sources": [
+        {
+          "type": "x",
+          "tier": 3,
+          "author": "thsottiaux",
+          "url": "https://x.com/i/status/2138509638547222619"
+        }
+      ]
+    },
     {
       "eventId": "x-2138488687654748540",
       "id": "x-2138488687654748540",
