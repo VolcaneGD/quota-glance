@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "updatedAt": "2027-01-01T04:04:17.590Z",
+  "updatedAt": "2027-01-01T12:38:45.962Z",
   "events": [
     {
       "eventId": "x-2138509638547222619",
@@ -12,7 +12,7 @@
         "author": "thsottiaux",
         "url": "https://x.com/i/status/2138509638547222619"
       },
-      "publishedAt": "2026-12-31T23:58:57.000Z",
+      "publishedAt": "2026-12-31T05:36:44.074Z",
       "detectedAt": "2027-01-01T04:04:17.590Z",
       "type": "unknown",
       "status": "scheduled",
@@ -39,46 +39,6 @@
           "tier": 3,
           "author": "thsottiaux",
           "url": "https://x.com/i/status/2138509638547222619"
-        }
-      ]
-    },
-    {
-      "eventId": "x-2138488687654748540",
-      "id": "x-2138488687654748540",
-      "sourceUrl": "https://x.com/i/status/2138488687654748540",
-      "source": {
-        "type": "x",
-        "tier": 3,
-        "author": "thsottiaux",
-        "url": "https://x.com/i/status/2138488687654748540"
-      },
-      "publishedAt": "2026-12-31T07:21:29.000Z",
-      "detectedAt": "2026-12-31T10:51:29.099Z",
-      "type": "unknown",
-      "status": "active",
-      "certainty": "secondary",
-      "scope": "unknown",
-      "effectiveAt": null,
-      "effectiveAtWindow": null,
-      "effectiveAtPrecision": "unknown",
-      "timeDescription": null,
-      "products": [
-        "codex"
-      ],
-      "quotaWindows": [],
-      "evidence": {
-        "explicitReset": false,
-        "explicitTime": false,
-        "explicitScope": false
-      },
-      "canonicalId": "x-2138488687654748540",
-      "revision": "c061ee020027",
-      "sources": [
-        {
-          "type": "x",
-          "tier": 3,
-          "author": "thsottiaux",
-          "url": "https://x.com/i/status/2138488687654748540"
         }
       ]
     }
